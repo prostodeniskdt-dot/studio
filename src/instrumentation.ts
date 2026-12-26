@@ -1,5 +1,5 @@
 // Some Timeweb deployments start Next directly and have no separate release command.
-// Only bridge the existing inventory schema for this release. New databases still
+// Bridge existing installations with idempotent migrations. New databases still
 // need the full Prisma migration history before the first production start.
 export async function register() {
   if (
@@ -18,4 +18,13 @@ export async function register() {
   );
   // Static, version-controlled DO block. No request or environment data in the SQL.
   await prisma.$executeRawUnsafe(sql);
+  try {
+    const station = await readFile(
+      join(process.cwd(), 'prisma/migrations/20261226203000_scale_station/migration.sql'), 'utf8'
+    );
+    await prisma.$executeRawUnsafe(station);
+  } catch {
+    // Lack of CREATE privilege must not prevent login or direct Bluetooth use.
+    console.error('Scale relay unavailable. Apply migration 20261226203000_scale_station.');
+  }
 }

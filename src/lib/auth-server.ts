@@ -59,7 +59,7 @@ function parseCookieHeader(cookieHeader: string | null) {
   return out;
 }
 
-export async function requireUserId(req: Request) {
+export async function requireSession(req: Request) {
   const cookies = parseCookieHeader(req.headers.get('cookie'));
   const token = cookies[SESSION_COOKIE];
   if (!token) throw new Error('Not authenticated');
@@ -71,7 +71,11 @@ export async function requireUserId(req: Request) {
   });
   if (!session || session.user.profile.isBanned) throw new Error('Not authenticated');
   if (session.expiresAt.getTime() <= Date.now()) throw new Error('Session expired');
-  return session.userId;
+  return { userId: session.userId, sessionId: session.id };
+}
+
+export async function requireUserId(req: Request) {
+  return (await requireSession(req)).userId;
 }
 
 export async function getUserFromSession(req: Request) {

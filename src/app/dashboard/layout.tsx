@@ -19,6 +19,8 @@ import { Loader2, ShieldX } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { logger } from "@/lib/logger";
+import { ScaleProvider } from '@/contexts/scale-context';
+import { ScaleButton } from '@/components/scales/scale-controls';
 import { Footer } from "@/components/footer";
 
 
@@ -121,6 +123,7 @@ export default function DashboardLayout({
       <ProductsProvider>
         <SessionsProvider barId={barId}>
           <SuppliersProvider barId={barId}>
+            <ScaleProvider key={barId}>
             <SidebarProvider>
               <div className="flex min-h-svh w-full min-w-0">
                 <Sidebar>
@@ -131,6 +134,7 @@ export default function DashboardLayout({
                     <header className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b bg-background/80 backdrop-blur-sm px-4 sm:px-6">
                       <SidebarTrigger className="md:hidden" />
                       <div className="flex-1" />
+                      <ScaleButton />
                       <UserNav />
                     </header>
                   </ClientOnly>
@@ -143,6 +147,7 @@ export default function DashboardLayout({
                 </SidebarInset>
               </div>
             </SidebarProvider>
+            </ScaleProvider>
           </SuppliersProvider>
         </SessionsProvider>
       </ProductsProvider>

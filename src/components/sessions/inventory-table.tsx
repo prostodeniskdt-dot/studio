@@ -7,7 +7,8 @@ import { calculateLineFields } from '@/lib/calculations';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import { cn, translateCategory, translateSubCategory, buildProductDisplayName } from '@/lib/utils';
-import { Loader2, Package, ShoppingCart } from 'lucide-react';
+import { InventoryWeighing } from '@/components/scales/inventory-weighing';
+import { Loader2, Package, ShoppingCart, Scale } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,7 @@ type GroupedLines = Record<string, Record<string, LocalCalculatedLine[]>>;
 
 
 const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, products, isEditable, onAddToOrder }) => {
+  const [weighId, setWeighId] = React.useState<string>();
   const [unfilledOnly, setUnfilledOnly] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const productsById = React.useMemo(() => {
@@ -49,6 +51,7 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
   }, [lines, productsById]);
 
 
+  const weighing = weighId ? calculatedLines.find(line => line.id === weighId) : null;
   const groupedAndSortedLines = React.useMemo(() => {
     const search = query.trim().toLowerCase();
     return calculatedLines.filter(line =>
@@ -134,6 +137,8 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
         {isEditable && <Button variant={unfilledOnly ? 'default' : 'outline'} aria-pressed={unfilledOnly}
           onClick={() => setUnfilledOnly(prev => !prev)}>Только пропуски</Button>}
       </div>
+      {isEditable && weighing && <InventoryWeighing line={weighing} onClose={() => setWeighId(undefined)}
+        apply={amount => handleInputChange(weighing.id, 'endStock', String(amount))} />}
       <div className="mt-3 overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
@@ -177,8 +182,16 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
                           <TableCell className="min-w-0 max-w-[55vw] font-medium pl-4 sm:max-w-none md:pl-10">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="min-w-0 break-words">
-                                {buildProductDisplayName(line.product.name, line.product.bottleVolumeMl)}
+                                {(line.stockMode ?? 'volume_ml') === 'volume_ml'
+                                  ? buildProductDisplayName(line.product.name, line.product.bottleVolumeMl) : line.product.name}
                               </span>
+                              {isEditable && line.stockMode !== 'pieces' && (
+                                <Button type="button" variant="outline" size="sm"
+                                  aria-label={'Взвесить · ' + line.product.name}
+                                  onClick={() => setWeighId(line.id)}>
+                                  <Scale/><span className="hidden sm:inline">Взвесить</span>
+                                </Button>
+                              )}
                               {line.counted && line.stockMode === 'volume_ml' && !!line.product.reorderPointMl && line.endStock < line.product.reorderPointMl && (
                                 <Badge variant="destructive" className="shrink-0 text-xs">
                                   Минимальный остаток

@@ -19,6 +19,7 @@ import { translateCategory, productCategories, productSubCategories, translateSu
 import { ProductSearch } from '@/components/products/product-search';
 import { expandPremixToIngredients } from '@/lib/premix-utils';
 import { Checkbox } from '@/components/ui/checkbox';
+import { CalculatorScale } from '@/components/scales/scale-controls';
 import { calculateVolumeMl, formatVolumeMlForDisplay } from '@/lib/calculator';
 import { saveInventory } from '@/lib/sessions/save';
 import { pickLatestInProgressSession } from '@/lib/sessions/pick-latest-active';
@@ -32,12 +33,6 @@ export default function UnifiedCalculatorPage() {
   // Использовать контекст продуктов вместо прямой загрузки
   const { products, isLoading: isLoadingProducts } = useProducts();
 
-  React.useEffect(() => {
-    // #region agent log
-    fetch('http://127.0.0.1:7501/ingest/9bee7bc9-09c8-4378-897e-ea159885b11d',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'6e7a9b'},body:JSON.stringify({sessionId:'6e7a9b',location:'calculator/page.tsx:productsState',message:'calculator sees products loading state',data:{isLoadingProducts,productsLen:products?.length ?? -1,userPresent: Boolean(user?.id)},timestamp:Date.now(),hypothesisId:'H4'})}).catch(()=>{});
-    // #endregion
-  }, [isLoadingProducts, products, user?.id]);
-
   const [selectedCategory, setSelectedCategory] = React.useState<ProductCategory | undefined>();
   const [selectedSubCategory, setSelectedSubCategory] = React.useState<string | undefined>();
   const [selectedProductId, setSelectedProductId] = React.useState<string | undefined>(undefined);
@@ -47,7 +42,7 @@ export default function UnifiedCalculatorPage() {
   const [fullWeight, setFullWeight] = React.useState('');
   const [emptyWeight, setEmptyWeight] = React.useState('');
   const [currentWeight, setCurrentWeight] = React.useState('');
-  // liquid level removed: height-based method is deprecated
+
   
   const [calculatedVolume, setCalculatedVolume] = React.useState<number | null>(null);
   const [calculationMethod, setCalculationMethod] = React.useState<'weight' | null>(null);
@@ -142,11 +137,7 @@ export default function UnifiedCalculatorPage() {
   };
 
 
-  React.useEffect(() => {
-    setCalculatedVolume(null);
-  }, [currentWeight, emptyWeight, fullWeight, bottleVolume]);
-
-  const handleCalculate = () => {
+  const handleCalculate = (weight = currentWeight) => {
     setCalculatedVolume(null);
     setCalculationMethod(null);
     setVolumeRoundingStepMl(null);
@@ -154,7 +145,7 @@ export default function UnifiedCalculatorPage() {
     const bv = parseFloat(bottleVolume.replace(',', '.'));
     const fw = parseFloat(fullWeight.replace(',', '.'));
     const ew = parseFloat(emptyWeight.replace(',', '.'));
-    const cw = parseFloat(currentWeight.replace(',', '.'));
+    const cw = parseFloat(weight.replace(',', '.'));
 
     const result = calculateVolumeMl({
       bottleVolumeMl: bv,
@@ -235,6 +226,7 @@ export default function UnifiedCalculatorPage() {
           }
         }
         await saveInventory(activeSession.id, { upsertLines, addProductLines });
+        setCurrentWeight('');
         setCalculatedVolume(null);
         toast({ title: 'Остатки сохранены', description: activeSession.name });
     } catch (serverError: unknown) {
@@ -247,16 +239,6 @@ export default function UnifiedCalculatorPage() {
     } finally {
         setIsSending(false);
     }
-  };
-
-  const [isCalculating, setIsCalculating] = React.useState(false);
-
-  const handleCalculateWithFeedback = () => {
-    setIsCalculating(true);
-    setTimeout(() => {
-      handleCalculate();
-      setIsCalculating(false);
-    }, 300);
   };
 
   if (isLoadingProducts) {
@@ -276,7 +258,7 @@ export default function UnifiedCalculatorPage() {
       
       <div className="mb-4 flex items-center gap-2">
         <HelpIcon 
-          description="Выберите продукт, введите вес полной бутылки, вес пустой бутылки и текущий вес. Нажмите 'Рассчитать', затем 'Отправить в инвентаризацию'."
+          description="Выберите продукт и проверьте вес полной и пустой бутылки. Подключите весы и нажмите «Взять вес» или введите вес вручную и нажмите «Рассчитать»."
         />
         <span className="text-sm text-muted-foreground">Подсказка работы раздела</span>
       </div>
@@ -343,7 +325,7 @@ export default function UnifiedCalculatorPage() {
                       id="fullWeight" 
                       type="number" 
                       value={fullWeight} 
-                      onChange={e => setFullWeight(e.target.value)} 
+                      onChange={e => { setFullWeight(e.target.value); setCalculatedVolume(null); }}
                       placeholder="1150" 
                       disabled={!selectedProductId}
                       className="transition-all duration-200"
@@ -358,7 +340,7 @@ export default function UnifiedCalculatorPage() {
                       id="emptyWeight" 
                       type="number" 
                       value={emptyWeight} 
-                      onChange={e => setEmptyWeight(e.target.value)} 
+                      onChange={e => { setEmptyWeight(e.target.value); setCalculatedVolume(null); }}
                       placeholder="450" 
                       disabled={!selectedProductId}
                       className="transition-all duration-200"
@@ -366,6 +348,12 @@ export default function UnifiedCalculatorPage() {
                   </div>
                 </div>
                 <div className="space-y-2">
+                  <CalculatorScale key={selectedProductId} disabled={!selectedProductId || isSending}
+                    onWeight={grams => {
+                      setCurrentWeight(String(grams));
+                      handleCalculate(String(grams));
+                    }}
+                  />
                   <Label htmlFor="currentWeight" className="flex items-center gap-2">
                     <Weight className="h-3 w-3" />
                     Текущий вес (г)
@@ -374,7 +362,7 @@ export default function UnifiedCalculatorPage() {
                     id="currentWeight" 
                     type="number" 
                     value={currentWeight} 
-                    onChange={e => setCurrentWeight(e.target.value)} 
+                    onChange={e => { setCurrentWeight(e.target.value); setCalculatedVolume(null); }}
                     placeholder="Замер с весов" 
                     disabled={!selectedProductId}
                     className="transition-all duration-200"
@@ -393,7 +381,7 @@ export default function UnifiedCalculatorPage() {
                   id="bottleVolume" 
                   type="number" 
                   value={bottleVolume} 
-                  onChange={(e) => setBottleVolume(e.target.value)} 
+                  onChange={(e) => { setBottleVolume(e.target.value); setCalculatedVolume(null); }}
                   placeholder="700" 
                   disabled={!selectedProductId}
                   className="transition-all duration-200"
@@ -401,21 +389,12 @@ export default function UnifiedCalculatorPage() {
               </div>
 
               <Button 
-                onClick={handleCalculateWithFeedback} 
+                onClick={() => handleCalculate()}
                 className="w-full h-12 text-lg font-semibold" 
-                disabled={!selectedProductId || isCalculating}
+                disabled={!selectedProductId || isSending}
               >
-                {isCalculating ? (
-                  <>
-                    <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                    Расчет...
-                  </>
-                ) : (
-                  <>
-                    <Calculator className="mr-2 h-5 w-5" />
-                    Рассчитать
-                  </>
-                )}
+                <Calculator className="mr-2 h-5 w-5" />
+                Рассчитать
               </Button>
             </CardContent>
           </Card>

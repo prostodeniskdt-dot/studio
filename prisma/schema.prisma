@@ -73,6 +73,7 @@ model AuthUser {
 }
 
 model AuthSession {
+  station   ScaleStation?
   id        String   @id @default(cuid())
   userId    String
   user      AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -126,6 +127,7 @@ model UserProfile {
 }
 
 model Bar {
+  stations    ScaleStation[]
   id          String   @id @default(cuid())
   name        String
   location    String?
@@ -354,3 +356,21 @@ model InventoryLine {
   @@index([productId])
 }
 
+
+model ScaleStation {
+  id         String      @id @default(uuid())
+  sessionId  String      @unique
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  barId      String
+  bar        Bar         @relation(fields: [barId], references: [id], onDelete: Cascade)
+  code       String
+  cycle      Int         @default(0)
+  claimed    Int         @default(-1)
+  sequence   Int         @default(0)
+  grams      Int?
+  validUntil DateTime
+  expiresAt  DateTime
+
+  @@unique([barId, code])
+  @@index([expiresAt])
+}

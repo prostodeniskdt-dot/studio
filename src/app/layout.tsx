@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
+import '@fontsource-variable/manrope';
 import { Toaster } from "@/components/ui/toaster"
 import './globals.css';
 import { ClientOnly } from '@/components/client-only';
 import { CookieBanner } from '@/components/cookie-banner';
 import { AuthProvider } from '@/contexts/auth-context';
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+
 
 export const metadata: Metadata = {
   title: 'BAR BOSS ONLINE Инвентаризация',
@@ -30,7 +30,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#000000',
+  themeColor: '#09090b',
 };
 
 export default function RootLayout({
@@ -40,7 +40,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ru" className="h-full">
-      <body className={`${inter.variable} font-sans antialiased h-full bg-background flex flex-col`}>
+      <body className={`font-sans antialiased h-full bg-background flex flex-col`}>
         <AuthProvider>
           <div className="flex-1">
             {children}

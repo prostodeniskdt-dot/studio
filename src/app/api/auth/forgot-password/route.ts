@@ -23,14 +23,12 @@ export async function POST(req: Request) {
 
     if (!email) return okResponse;
 
+    const appUrl = getAppUrl();
+    if (!appUrl || !['SMTP_HOST','SMTP_PORT','SMTP_FROM','SMTP_USER','SMTP_PASS'].every(name => process.env[name]?.trim())) {
+      return jsonResponse({ ok: false, error: 'Доставка писем пока не настроена. Обратитесь к администратору.' }, { status: 503 });
+    }
     const user = await prisma.authUser.findUnique({ where: { email } });
     if (!user) return okResponse;
-
-    const appUrl = getAppUrl();
-    if (!appUrl) {
-      // If no APP_URL configured, still don't leak; treat as ok
-      return okResponse;
-    }
 
     const token = randomToken();
     const tokenHash = sha256Hex(token);
@@ -52,7 +50,8 @@ export async function POST(req: Request) {
 
     return okResponse;
   } catch {
-    // Still return ok to prevent enumeration
+    console.error('Ошибка восстановления пароля. Проверьте доступность базы и SMTP.');
+    // Keep responses independent of account existence.
     return jsonResponse({ ok: true });
   }
 }

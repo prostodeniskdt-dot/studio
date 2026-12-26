@@ -15,7 +15,7 @@
     --secondary: 240 4.8% 95.9%;
     --secondary-foreground: 240 5.9% 10%;
     --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
+    --muted-foreground: 240 4% 37%;
     --accent: 240 4.8% 95.9%;
     --accent-foreground: 240 5.9% 10%;
     --destructive: 0 84.2% 60.2%;
@@ -27,7 +27,7 @@
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
     --ring: 45 92% 55%;
-    --radius: 0.5rem;
+    --radius: 0.8rem;
 
     --chart-1: 45 95% 51%;
     --chart-2: 240 5% 65%;
@@ -118,55 +118,27 @@
   }
 }
 
-/* Bar Chart Animation */
 @layer utilities {
-  @keyframes scale-bar-up {
-    0% {
-      transform: scaleY(0);
+  @keyframes login-rise {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+  }
+  @keyframes login-reveal {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .login-column {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: login-rise 850ms cubic-bezier(.2,.8,.2,1) both;
     }
-    20%, 60% {
-      transform: scaleY(var(--v));
-    }
-    100% {
-      transform: scaleY(0);
+    .login-percentage {
+      animation: login-reveal 450ms ease-out both;
     }
   }
 
-  .bar {
-    transform-box: fill-box;
-    transform-origin: 50% 100%;
-    transform: scaleY(0);
-    animation: scale-bar-up 4s infinite ease-in-out;
-    rx: 2;
-    ry: 2;
-  }
-  
-  .bar-text {
-    font-size: 8px;
-    font-weight: 500;
-    text-anchor: middle;
-    fill: hsl(var(--foreground));
-    opacity: 0;
-  }
-
-  .bar-1 { --v: 0.62; fill: hsl(var(--chart-1)); animation-delay: 0s; }
-  .bar-2 { --v: 0.87; fill: hsl(var(--chart-2)); animation-delay: 0.2s; }
-  .bar-3 { --v: 0.50; fill: hsl(var(--chart-3)); animation-delay: 0.4s; }
-  .bar-4 { --v: 0.75; fill: hsl(var(--chart-4)); animation-delay: 0.6s; }
-  .bar-5 { --v: 0.68; fill: hsl(var(--chart-5)); animation-delay: 0.8s; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .bar, .bar-text {
-      animation: none !important;
-    }
-    .bar {
-      transform: scaleY(var(--v));
-    }
-    .bar-text {
-      opacity: 1;
-    }
-  }
-  
   /* Running Man Loader Animation */
   @keyframes run-track {
     0% {

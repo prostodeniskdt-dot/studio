@@ -29,21 +29,23 @@ export async function POST(req: Request) {
     const passwordHash = await bcrypt.hash(newPassword, 10);
 
     await prisma.$transaction(async (tx) => {
+      const used = await tx.passwordResetToken.updateMany({
+        where: { tokenHash, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      });
+      if (!used.count) throw new Error('Ссылка больше не действительна');
       await tx.authUser.update({
         where: { id: rec.userId },
         data: { passwordHash },
       });
-      await tx.passwordResetToken.update({
-        where: { tokenHash },
-        data: { usedAt: new Date() },
-      });
+      await tx.passwordResetToken.deleteMany({ where: { userId: rec.userId } });
       await tx.authSession.deleteMany({ where: { userId: rec.userId } });
     });
 
     return jsonResponse({ ok: true });
   } catch (e) {
     return jsonResponse(
-      { ok: false, error: e instanceof Error ? e.message : String(e) },
+      { ok: false, error: 'Ссылка больше не действительна. Запросите новую.' },
       { status: 400 }
     );
   }

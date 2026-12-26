@@ -31,10 +31,12 @@ export function rowFingerprintKey(row: {
  */
 export function parseVolumeMlFromText(text: string): number | undefined {
   const t = normalizeForMatch(text).replace(/\s+/g, ' ');
-  const mlMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:мл|ml)\b/i);
+  const mlMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:мл|ml)(?![\p{L}\p{N}])/iu);
   if (mlMatch) return Math.round(Number(mlMatch[1]));
-  const lMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:л|l)\b/i);
+  const lMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:л|l)(?![\p{L}\p{N}])/iu);
   if (lMatch) return Math.round(Number(lMatch[1]) * 1000);
+  const shorthand = t.match(/(?:^|\s)(0[.]\d{1,3})$/);
+  if (shorthand) return Math.round(Number(shorthand[1]) * 1000);
   return undefined;
 }
 

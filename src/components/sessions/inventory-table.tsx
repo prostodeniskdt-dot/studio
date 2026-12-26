@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { InventoryLine, Product, CalculatedInventoryLine } from '@/lib/types';
+import { unitLabels } from '@/lib/inventory-import/row-handling';
 import { calculateLineFields } from '@/lib/calculations';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
@@ -26,6 +27,8 @@ type GroupedLines = Record<string, Record<string, LocalCalculatedLine[]>>;
 
 
 const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, products, isEditable, onAddToOrder }) => {
+  const [unfilledOnly, setUnfilledOnly] = React.useState(false);
+  const [query, setQuery] = React.useState('');
   const productsById = React.useMemo(() => {
     const map = new Map<string, Product>();
     for (const p of products) {
@@ -47,7 +50,12 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
 
 
   const groupedAndSortedLines = React.useMemo(() => {
-    return calculatedLines.reduce<GroupedLines>((acc, line) => {
+    const search = query.trim().toLowerCase();
+    return calculatedLines.filter(line =>
+      (!isEditable || !unfilledOnly || !line.counted) &&
+      (!search || [line.product.name, line.product.barcode, line.product.externalCode]
+        .some(value => value?.toLowerCase().includes(search)))
+    ).reduce<GroupedLines>((acc, line) => {
         const category = line.product?.category || 'Other';
         const subCategory = line.product?.subCategory || 'uncategorized';
 
@@ -57,18 +65,18 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
         acc[category][subCategory].push(line);
         return acc;
     }, {});
-  }, [calculatedLines]);
+  }, [calculatedLines, query, unfilledOnly, isEditable]);
 
 
   const handleInputChange = (lineId: string, field: keyof InventoryLine, value: string) => {
     const numericValue = Number(value);
-    if (value !== '' && isNaN(numericValue)) return;
+    if (!Number.isFinite(numericValue) || numericValue < 0) return;
     const finalValue = value === '' ? 0 : numericValue;
 
     setLines(currentLines => {
         if (!currentLines) return null;
         return currentLines.map(line => 
-            line.id === lineId ? { ...line, [field]: finalValue } : line
+            line.id === lineId ? { ...line, counted: value !== '', [field]: finalValue } : line
         );
     });
   };
@@ -78,7 +86,7 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
   // Calculate completion percentage for progress indicator
   const completionPercentage = React.useMemo(() => {
     if (!lines || lines.length === 0) return 0;
-    const filledLines = lines.filter(line => line.endStock > 0).length;
+    const filledLines = lines.filter(line => line.counted).length;
     return Math.round((filledLines / lines.length) * 100);
   }, [lines]);
 
@@ -112,14 +120,21 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
       {isEditable && (
         <div className="mt-6 space-y-2">
           <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">Заполнение инвентаризации</span>
+            <span className="text-muted-foreground">Проверено {lines.filter(l => l.counted).length} из {lines.length}</span>
             <span className="font-semibold">{completionPercentage}%</span>
           </div>
           <Progress value={completionPercentage} className="h-2" />
         </div>
       )}
 
-      <div className="rounded-md border mt-6 overflow-hidden">
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <Input aria-label="Поиск по инвентаризации" className="min-w-[12rem] flex-1 bg-card"
+          type="search" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Название, код или штрихкод" />
+        {isEditable && <Button variant={unfilledOnly ? 'default' : 'outline'} aria-pressed={unfilledOnly}
+          onClick={() => setUnfilledOnly(prev => !prev)}>Только пропуски</Button>}
+      </div>
+      <div className="mt-3 overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -128,6 +143,9 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
             </TableRow>
           </TableHeader>
           <TableBody>
+            {!Object.keys(groupedAndSortedLines).length && <TableRow>
+              <TableCell className="py-8 text-center" colSpan={2}>{unfilledOnly && !query ? 'Все позиции проверены' : 'Нет совпадений'}</TableCell>
+            </TableRow>}
             {Object.entries(groupedAndSortedLines).sort((a,b) => a[0].localeCompare(b[0])).map(([category, subCategories]) => (
               <React.Fragment key={category}>
                 <TableRow className="bg-primary/10 hover:bg-primary/15 border-b-2 border-primary/20">
@@ -161,7 +179,7 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
                               <span className="min-w-0 break-words">
                                 {buildProductDisplayName(line.product.name, line.product.bottleVolumeMl)}
                               </span>
-                              {line.product.reorderPointMl && line.endStock < line.product.reorderPointMl && (
+                              {line.counted && line.stockMode === 'volume_ml' && !!line.product.reorderPointMl && line.endStock < line.product.reorderPointMl && (
                                 <Badge variant="destructive" className="shrink-0 text-xs">
                                   Минимальный остаток
                                 </Badge>
@@ -172,13 +190,14 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
                             <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end">
                               <div className="flex items-center justify-end gap-2 sm:justify-end">
                                 <span className="min-w-[2rem] shrink-0 text-xs text-muted-foreground">
-                                  {line.stockMode === 'pieces' ? 'шт' : 'мл'}
+                                  {unitLabels[line.stockMode ?? 'volume_ml']}
                                 </span>
                                 {isEditable ? (
                                   <Input
                                     type="number"
                                     inputMode="decimal"
-                                    value={line.endStock}
+                                    min="0" step="any" placeholder="—" aria-label={'Остаток · ' + line.product.name}
+                                    value={line.counted ? line.endStock : ''}
                                     onChange={(e) => handleInputChange(line.id!, 'endStock', e.target.value)}
                                     className={cn(
                                       'h-11 min-w-[5.5rem] max-w-[9rem] bg-background text-right text-base font-medium text-foreground tabular-nums',
@@ -189,10 +208,10 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
                                     )}
                                   />
                                 ) : (
-                                  <span>{line.endStock}</span>
+                                  <span>{line.counted ? line.endStock : '—'}</span>
                                 )}
                               </div>
-                              {line.stockMode !== 'pieces' &&
+                              {line.counted && line.stockMode === 'volume_ml' &&
                                 line.product.reorderPointMl &&
                                 line.endStock < line.product.reorderPointMl && (
                                   <Button

@@ -163,6 +163,8 @@ const pwaConfig = withPWA({
 });
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ['pdf-parse', 'pg'],
+  experimental: { cpus: 3 },
   /* config options here */
   images: {
     remotePatterns: [

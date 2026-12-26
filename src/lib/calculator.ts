@@ -35,9 +35,6 @@ function roundToStep(value: number, step: number): number {
   return Math.round(value / step) * step;
 }
 
-/** Небольшой положительный сдвиг объёма (мл); не показываем в интерфейсе — компенсирует характерную недооценку по весу. */
-export const CALCULATOR_VOLUME_BIAS_ML = 20;
-
 /** Читаемый вывод объёма (до 1 знака); для отправки используйте исходное число миллилитров. */
 export function formatVolumeMlForDisplay(ml: number): string {
   if (!Number.isFinite(ml)) return '—';
@@ -71,6 +68,7 @@ export function calculateVolumeMl(input: CalculateVolumeInput): CalculateVolumeR
     Number.isFinite(fw) &&
     Number.isFinite(ew) &&
     Number.isFinite(cw) &&
+    ew >= 0 &&
     fw > ew &&
     cw >= ew;
 
@@ -87,7 +85,7 @@ export function calculateVolumeMl(input: CalculateVolumeInput): CalculateVolumeR
     const raw = (currentLiquidWeight / liquidNetWeight) * bv;
     const clamped = clamp(raw, 0, bv);
     const stepped = useRounding ? clamp(roundToStep(clamped, stepInput), 0, bv) : clamped;
-    const volumeMl = clamp(stepped + CALCULATOR_VOLUME_BIAS_ML, 0, bv);
+    const volumeMl = stepped;
 
     return { ok: true, volumeMl, method: 'weight', roundingStepMl, warnings };
   }
@@ -96,6 +94,9 @@ export function calculateVolumeMl(input: CalculateVolumeInput): CalculateVolumeR
   if (!(typeof cw === 'number' && Number.isFinite(cw))) errors.push('Введите текущий вес.');
   if (!(typeof fw === 'number' && Number.isFinite(fw))) errors.push('Не задан вес полной бутылки в профиле продукта.');
   if (!(typeof ew === 'number' && Number.isFinite(ew))) errors.push('Не задан вес пустой бутылки в профиле продукта.');
+  if (ew != null && ew < 0) errors.push('Вес пустой бутылки не может быть отрицательным.');
+  if (fw != null && ew != null && fw <= ew) errors.push('Полная бутылка должна быть тяжелее пустой.');
+  if (cw != null && ew != null && cw < ew) errors.push('Вес ниже массы тары. Проверьте весы и выбранную бутылку.');
   return { ok: false, errors };
 }
 

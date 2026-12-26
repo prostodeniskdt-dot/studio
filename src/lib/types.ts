@@ -30,6 +30,7 @@ export interface UserProfile {
   phone?: string;
   socialLink?: string;
   isBanned?: boolean;
+  deletionRequestedAt?: Timestamp | null;
   // Consent tracking
   consents?: {
     termsAndPrivacy?: ConsentRecord;
@@ -118,8 +119,9 @@ export interface InventoryLine {
   productId: string;
   inventorySessionId: string;
 
-  /** volume_ml — мл; pieces — количество штук (или кг как единица учёта) */
-  stockMode?: 'volume_ml' | 'pieces';
+  counted?: boolean;
+  revision?: number;
+  stockMode?: import('./inventory-import/row-handling').StockMode;
   
   // All volumes in ml
   startStock: number;

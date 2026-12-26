@@ -1,4 +1,6 @@
 export type BlankParsedRow = {
+  bottleMl?: number;
+  tareG?: number;
   group: string;
   code: string;
   barcode: string;

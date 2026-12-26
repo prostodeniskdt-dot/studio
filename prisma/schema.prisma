@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  engineType = "client"
 }
 
 datasource db {
@@ -40,6 +41,8 @@ enum InventorySessionStatus {
 enum InventoryStockMode {
   volume_ml
   pieces
+  grams
+  kilograms
 }
 
 enum PurchaseOrderStatus {
@@ -108,6 +111,7 @@ model UserProfile {
   phone       String?
   socialLink  String?
   isBanned    Boolean  @default(false)
+  deletionRequestedAt DateTime?
 
   /// Stores consent objects (terms/cookies) as-is.
   consents    Json?
@@ -318,6 +322,8 @@ model InventorySession {
 }
 
 model InventoryLine {
+  counted Boolean @default(false)
+  revision Int @default(0)
   id                String @id @default(cuid())
   inventorySessionId String
   inventorySession   InventorySession @relation(fields: [inventorySessionId], references: [id], onDelete: Cascade)

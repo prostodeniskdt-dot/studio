@@ -21,13 +21,7 @@ test.describe('Authentication', () => {
     // Submit form
     await page.click('button[type="submit"]');
     
-    // Wait for error message (adjust selector based on your error display)
-    // This is a placeholder - adjust based on your actual error handling
-    await page.waitForTimeout(1000);
-    
-    // Check if error is displayed (adjust selector based on your implementation)
-    const errorMessage = page.locator('text=/error|invalid|неверный/i');
-    // Note: This test may need adjustment based on your actual error handling UI
+    await expect(page.getByText('Неверный email или пароль.').first()).toBeVisible();
   });
 
   test('should navigate to dashboard after successful login', async ({ page }) => {
@@ -48,7 +42,7 @@ test.describe('Authentication', () => {
     await page.waitForURL('/dashboard', { timeout: 30000, waitUntil: 'load' });
     
     // Additional check: wait for dashboard content
-    await page.waitForSelector('text=/инвентаризация|сессии|dashboard/i', { timeout: 10000 });
+    await page.waitForSelector('text=/инвентаризаци|сессии|dashboard/i', { timeout: 10000 });
     
     // Check if dashboard is loaded
     await expect(page).toHaveURL(/\/dashboard/);

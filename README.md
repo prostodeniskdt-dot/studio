@@ -1,123 +1,44 @@
-# BarBoss Inventory Management
+# BarBoss Online
 
-Система управления инвентаризацией для баров и ресторанов.
+Инвентаризация для баров и ресторанов на Next.js 15, TypeScript, PostgreSQL и Prisma. Работа с остатками, калькулятор по весу, премиксы, поставщики и заказы.
 
-## Технологии
+## Локальный запуск
 
-- **Next.js 15** - React framework
-- **TypeScript** - Type safety
-- **Firebase/Firestore** - Backend и база данных
-- **Tailwind CSS** - Стилизация
-- **Radix UI** - UI компоненты
-- **Zod** - Валидация данных
-
-## Установка
+Понадобятся Node.js 20.19 или новее в ветке 20 либо Node.js 22.13+, npm и отдельная PostgreSQL. Скопируйте .env.example в .env при отсутствии локального файла настроек. Укажите адрес своей базы в DATABASE_URL. Для сборки нужны devDependencies.
 
 ```bash
-npm install
-```
-
-## Разработка
-
-```bash
+npm ci
+npm run db:migrate:deploy
 npm run dev
 ```
 
-Приложение будет доступно на [http://localhost:3000](http://localhost:3000)
+Откройте http://localhost:3000 и зарегистрируйтесь. Администратор сервиса назначается отдельно из доверенной консоли после проверки владельца аккаунта. Подробности в [инструкции для Timeweb](DEPLOY_TIMEWEB.md).
 
-## Сборка
+Prisma Client генерируется при установке. После изменения схемы выполните `npm run db:generate`. Для генерации используется отдельная конфигурация с JS-адаптером, приложение подключается через PostgreSQL-драйвер. Для штатных миграций Prisma 6 требуется доступ к binaries.prisma.sh. По умолчанию используется схема public.
+
+## Проверки
 
 ```bash
+npm run typecheck
+npm test -- --runInBand
 npm run build
 npm start
 ```
 
-## Структура проекта
+Локальные браузерные тесты создают пользователей и документы. Запускайте их только на отдельной тестовой базе. При работающем сервере на localhost:3000 выполните
 
-```
-src/
-├── app/              # Next.js App Router страницы
-├── components/       # React компоненты
-├── contexts/        # React контексты для глобального состояния
-├── firebase/        # Firebase конфигурация и хуки
-├── hooks/           # Кастомные React хуки
-├── lib/             # Утилиты и бизнес-логика
-│   ├── schemas/     # Zod схемы валидации
-│   └── types.ts     # TypeScript типы
-└── components/ui/   # Базовые UI компоненты
+```bash
+npx playwright install chromium
+BARBOSS_LOCAL_TESTS=1 npx playwright test tests/e2e/local-inventory.spec.ts --project=chromium
 ```
 
-## Основные функции
+## Работа с остатками
 
-- **Управление продуктами** - Каталог товаров с категориями
-- **Инвентаризация** - Создание и управление сессиями инвентаризации
-- **Калькулятор** - Расчет остатков в бутылках
-- **Заказы на закупку** - Автоматическое создание заказов на основе остатков
-- **Аналитика** - Отчеты и анализ потерь с графиками
-- **Экспорт отчетов** - Экспорт в CSV и Excel (.xlsx) форматы
-
-## Безопасность
-
-- Firestore Security Rules для контроля доступа
-- Валидация данных на клиенте и сервере
-- Error boundaries для обработки ошибок
-
-## Производительность
-
-- Кэширование данных в localStorage
-- Оптимизированные Firestore запросы с индексами
-- Code splitting для уменьшения bundle size
-- Real-time обновления через onSnapshot
-- Мемоизация тяжелых вычислений с useMemo
-
-## Настройка переменных окружения
-
-### Первоначальная настройка
-
-1. Скопируйте файл `.env.local.example` в `.env.local`:
-   ```bash
-   cp .env.local.example .env.local
-   ```
-
-2. Заполните переменные окружения в `.env.local`:
-
-```env
-# Firebase Configuration (обязательно)
-# Получите конфигурацию из Firebase Console: https://console.firebase.google.com/
-NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_project_id.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
-
-# Sentry (опционально, для мониторинга ошибок)
-# Для включения Sentry:
-# 1. Получите DSN из Sentry проекта: https://sentry.io/settings/projects/
-# 2. Установите переменные ниже (опционально, для source maps):
-# SENTRY_ORG=your_sentry_org
-# SENTRY_PROJECT=your_sentry_project
-# SENTRY_AUTH_TOKEN=your_sentry_auth_token
-# NEXT_PUBLIC_SENTRY_DSN=your_sentry_dsn_here
-```
-
-**Важно:**
-- В production режиме все Firebase переменные обязательны
-- В development режиме используются значения по умолчанию (для быстрого старта)
-- AI-анализ будет работать без API ключа, но использует упрощенный fallback-анализ
-- Файл `.env.local` не должен попадать в git (уже в `.gitignore`)
-
-## Настройка Firestore индексов
-
-Приложение требует следующие composite индексы в Firestore. Они определены в `firestore.indexes.json`:
-
-1. `inventorySessions` - для запросов с `status == 'completed'` и `orderBy('closedAt', 'desc')`
-2. `inventorySessions` - для запросов с `status == 'completed'` и `orderBy('createdAt', 'desc')`
-3. `purchaseOrders` - для запросов с `orderBy('orderDate', 'desc')`
-
-Для создания индексов:
-1. Используйте Firebase CLI: `firebase deploy --only firestore:indexes`
-2. Или создайте индексы вручную через Firebase Console
+- Пустая ячейка означает пропущенный замер. Если товара нет, введите 0. Закрытие доступно после проверки всех позиций.
+- Черновик хранится в текущей вкладке. Для отправки на сервер нажмите «Сохранить». Если другой сотрудник изменил ту же строку, обновите страницу и выберите нужное значение. После закрытия вкладки локальный черновик может исчезнуть.
+- При загрузке бланка поддерживаются мл, л, шт., г и кг. Объём хранится в мл. Неизвестную единицу нужно уточнить до импорта. Для смешанных единиц при выгрузке используется отдельный столбец.
+- Лист «СУПЕР БЛАНК» и PDF с колонками «Объём бутылки» и «Масса тары» обрабатываются как справочники. Их данные не подтверждают фактическое количество на складе. Сверяйте распознанные строки перед закрытием. Для сканов требуется предварительное распознавание текста.
+- Расчёт по весу использует долю массы жидкости между пустой и полной бутылкой. Проверяйте вес конкретной тары. Базовые правила работают без подключения к сервисам ИИ.
 
 ## Лицензия
 

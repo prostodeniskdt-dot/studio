@@ -37,12 +37,13 @@ export function DeleteAccountButton() {
 
     setIsDeleting(true);
     try {
-      // TODO: implement Postgres-backed deletion request endpoint.
-      toast({
-        variant: 'destructive',
-        title: 'Функция временно недоступна',
-        description: 'Удаление аккаунта сейчас в процессе миграции на Postgres. Напишите в поддержку для удаления.',
+      const result = await fetch('/api/me', {
+        method: 'DELETE', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ confirmation: confirmText }),
       });
+      if (!result.ok || !(await result.json()).ok) throw new Error('Не удалось создать заявку');
+      toast({ title: 'Заявка на удаление передана администратору' });
+      router.refresh();
     } catch (error) {
       console.error('Failed to create deletion request:', error);
       toast({
@@ -68,15 +69,8 @@ export function DeleteAccountButton() {
         <AlertDialogHeader>
           <AlertDialogTitle>Удаление аккаунта</AlertDialogTitle>
           <AlertDialogDescription>
-            Это действие нельзя отменить. После удаления:
-            <ul className="list-disc list-inside mt-2 space-y-1">
-              <li>Доступ к аккаунту будет закрыт</li>
-              <li>Данные будут удалены или обезличены в течение 30 дней</li>
-              <li>Некоторые данные могут храниться дольше, если это требуется по закону</li>
-            </ul>
-            <p className="mt-4 font-semibold">
-              Для подтверждения введите: <strong>УДАЛИТЬ</strong>
-            </p>
+            Администратор получит заявку на удаление аккаунта. Доступ сохранится до обработки заявки.
+            Для подтверждения введите <strong>УДАЛИТЬ</strong>.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="py-4">
@@ -93,7 +87,7 @@ export function DeleteAccountButton() {
             disabled={isDeleting || confirmText !== 'УДАЛИТЬ'}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            {isDeleting ? 'Удаление...' : 'Удалить аккаунт'}
+            {isDeleting ? 'Отправляем…' : 'Отправить заявку'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

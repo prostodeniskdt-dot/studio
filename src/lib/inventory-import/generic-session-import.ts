@@ -89,11 +89,11 @@ export function tryGenericInventoryRowsFromText(text: string): BlankParsedRow[] 
       let unitRaw = 'мл';
       const headerRow = dataStart > 0 ? matrix[0]! : null;
       const headerJoin = headerRow ? headerRow.join(' ').toLowerCase() : '';
-      if (/\bшт\b|штук|pcs|piece/i.test(headerJoin)) {
+      if (/(?:^|[^а-я])шт(?:\.|[^а-я]|$)|штук|pcs|piece/i.test(headerJoin)) {
         unitRaw = 'шт';
-      } else if (/\bкг\b|\bkg\b/i.test(headerJoin)) {
+      } else if (/(?:^|[^а-я])кг(?:[^а-я]|$)|\bkg\b/i.test(headerJoin)) {
         unitRaw = 'кг';
-      } else if (/\bл\b|\bлитр|liter/i.test(headerJoin)) {
+      } else if (/(?:^|[^а-я])(?:л(?:[^а-я]|$)|литр)|liter/i.test(headerJoin)) {
         unitRaw = 'л';
       }
 

@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Package, BarChart3, Calculator, Truck, ShoppingCart, Shield, Bug, FlaskConical, HelpCircle, Library, UsersRound } from 'lucide-react';
+import { Home, Package, BarChart3, Calculator, Truck, ShoppingCart, Shield, FlaskConical, HelpCircle, Library, UsersRound } from 'lucide-react';
 import {
   SidebarHeader,
   Sidebar,
@@ -31,7 +31,7 @@ const menuItems = [
 
 const teamMenuItem = { href: '/dashboard/team', label: 'Команда бара', icon: UsersRound };
 const adminMenuItem = { href: '/dashboard/admin', label: 'Админка', icon: Shield };
-const debugMenuItem = { href: '/dashboard/admin/debug', label: 'Debug', icon: Bug };
+
 
 
 function resolveActiveHref(pathname: string, candidates: readonly string[]): string | null {
@@ -59,7 +59,7 @@ export function AppSidebar() {
   const navHrefs = useMemo(() => {
     const base = menuItems.map((i) => i.href);
     const withTeam = isBarOwner ? [...base, teamMenuItem.href] : base;
-    return isAdmin ? [...withTeam, adminMenuItem.href, debugMenuItem.href] : withTeam;
+    return isAdmin ? [...withTeam, adminMenuItem.href] : withTeam;
   }, [isAdmin, isBarOwner]);
 
   const activeHref = resolveActiveHref(pathname, navHrefs);
@@ -139,26 +139,6 @@ export function AppSidebar() {
                 >
                   <adminMenuItem.icon aria-hidden="true" className="transition-transform duration-200 group-hover:scale-110" />
                   <span>{adminMenuItem.label}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-             <SidebarMenuItem className="relative">
-              {isActive(debugMenuItem.href) && (
-                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-yellow-400 rounded-r-full transition-all duration-200" />
-              )}
-              <SidebarMenuButton
-                asChild
-                isActive={isActive(debugMenuItem.href)}
-                tooltip={{ children: debugMenuItem.label }}
-                className="group relative text-yellow-400 hover:text-yellow-300 hover:bg-sidebar-accent transition-all duration-200"
-              >
-                <Link 
-                  href={debugMenuItem.href}
-                  aria-label={debugMenuItem.label}
-                  aria-current={isActive(debugMenuItem.href) ? 'page' : undefined}
-                >
-                  <debugMenuItem.icon aria-hidden="true" className="transition-transform duration-200 group-hover:scale-110" />
-                  <span>{debugMenuItem.label}</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

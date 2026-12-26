@@ -1,3 +1,4 @@
+import { unitLabels } from '../inventory-import/row-handling';
 import type { ParsedSessionFile } from '@/lib/inventory-import/session-file-import';
 import type { SessionDelimiter } from '@/lib/inventory-import/split-quoted-row';
 import type { InventoryLine, Product } from '@/lib/types';
@@ -217,7 +218,7 @@ export function aoaToCsv(aoa: (string | number)[][], delimiter: string): string 
 }
 
 function unitLabel(line: InventoryLine): string {
-  return line.stockMode === 'pieces' ? 'шт' : 'мл';
+  return unitLabels[line.stockMode ?? 'volume_ml'];
 }
 
 /** 8 колонок как в типичном бланке с «;». */
@@ -266,11 +267,9 @@ export function buildSessionExportAoa(
   const dateStr = new Date().toLocaleDateString('ru-RU');
   const warehouse = options.sessionName || options.barName || 'Склад';
 
-  if (pref.layout === 'two_col') {
-    const qtyHeader =
-      lines.length > 0 && lines.every((l) => l.stockMode === 'pieces')
-        ? 'Фактический остаток (шт)'
-        : 'Фактический остаток (мл)';
+  const units = new Set(lines.map(unitLabel));
+  if (pref.layout === 'two_col' && units.size <= 1) {
+    const qtyHeader = 'Фактический остаток (' + (units.values().next().value ?? 'мл') + ')';
     const sorted = sortLinesByCategoryThenName(lines, productById);
     const rows: (string | number)[][] = [['Наименование продукта', qtyHeader]];
     let lastCat = '';
@@ -282,7 +281,7 @@ export function buildSessionExportAoa(
         rows.push([`— ${cat} —`, '']);
       }
       const name = p ? buildProductDisplayName(p.name, p.bottleVolumeMl) : '';
-      rows.push([name, line.endStock]);
+      rows.push([name, (line.counted === false ? '' : line.endStock)]);
     }
     return rows;
   }
@@ -299,13 +298,13 @@ export function buildSessionExportAoa(
           line.startStock,
           line.purchases,
           line.sales,
-          line.endStock,
+          (line.counted === false ? '' : line.endStock),
         ];
       }),
     ];
   }
 
-  if (pref.layout === 'compact_blank') {
+  if (pref.layout === 'compact_blank' || pref.layout === 'two_col') {
     const sorted = sortLinesByCategoryThenName(lines, productById);
     const rows: (string | number)[][] = [['Код', 'Наименование', 'Ед. изм.', 'Остаток фактический']];
     let lastCat = '';
@@ -319,7 +318,7 @@ export function buildSessionExportAoa(
       const unit = unitLabel(line);
       const code = p?.externalCode?.trim() || '';
       const name = p ? buildProductDisplayName(p.name, p.bottleVolumeMl) : '';
-      rows.push([code, name, unit, line.endStock]);
+      rows.push([code, name, unit, (line.counted === false ? '' : line.endStock)]);
     }
     return rows;
   }
@@ -343,7 +342,7 @@ export function buildSessionExportAoa(
     const barcode = p?.barcode?.trim() ?? '';
     const name = p ? buildProductDisplayName(p.name, p.bottleVolumeMl) : '';
     const unit = unitLabel(line);
-    const qty = line.endStock;
+    const qty = (line.counted === false ? '' : line.endStock);
     return row8([groupCell, '', code, barcode, name, unit, qty, '']);
   });
 

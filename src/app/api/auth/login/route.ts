@@ -1,7 +1,6 @@
 import { prisma } from '@/lib/db';
 import { jsonResponse, readJson } from '@/lib/http';
 import { createSessionForUser, sessionCookieHeader } from '@/lib/auth-server';
-import { isAdminEmail } from '@/lib/admin';
 import bcrypt from 'bcryptjs';
 
 type Body = { email: string; password: string };
@@ -29,14 +28,6 @@ export async function POST(req: Request) {
       return jsonResponse({ ok: false, error: 'User is banned' }, { status: 403 });
     }
 
-    // Auto-promote configured admin emails
-    if (user.profile && user.profile.role !== 'admin' && isAdminEmail(user.email)) {
-      user.profile = await prisma.userProfile.update({
-        where: { id: user.id },
-        data: { role: 'admin' },
-      });
-    }
-
     // Ensure bar exists (in case of legacy data)
     const barId = barIdFromUserId(user.id);
     await prisma.bar.upsert({
@@ -50,11 +41,8 @@ export async function POST(req: Request) {
       { ok: true, user: { id: user.id, email: user.email, profile: user.profile } },
       { headers: { 'set-cookie': sessionCookieHeader(token, { expires: expiresAt }) } }
     );
-  } catch (e) {
-    return jsonResponse(
-      { ok: false, error: e instanceof Error ? e.message : String(e) },
-      { status: 400 }
-    );
+  } catch {
+    return jsonResponse({ ok: false, error: 'Сервис входа временно недоступен.' }, { status: 503 });
   }
 }
 

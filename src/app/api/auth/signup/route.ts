@@ -1,11 +1,12 @@
+import { LEGAL_DOCUMENTS } from '@/lib/legal-documents';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/db';
 import { jsonResponse, readJson } from '@/lib/http';
 import { createSessionForUser, sessionCookieHeader } from '@/lib/auth-server';
-import { isAdminEmail } from '@/lib/admin';
 import bcrypt from 'bcryptjs';
 
 type Body = {
+  acceptTerms?: boolean;
   email: string;
   password: string;
   displayName: string;
@@ -43,7 +44,10 @@ export async function POST(req: Request) {
           id: userId,
           displayName,
           email,
-          role: isAdminEmail(email) ? 'admin' : 'manager',
+          role: 'manager',
+          ...(body.acceptTerms === true ? { consents: { termsAndPrivacy: {
+            accepted: true, version: LEGAL_DOCUMENTS.termsOfService.version, timestamp: new Date().toISOString(),
+          } } } : {}),
           city: body.city,
           establishment: body.establishment,
           phone: body.phone,

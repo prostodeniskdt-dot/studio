@@ -86,7 +86,7 @@ export function SessionActions({
         <AlertDialogHeader>
           <AlertDialogTitle>Завершить инвентаризацию?</AlertDialogTitle>
           <AlertDialogDescription>
-            Все несохраненные изменения будут автоматически сохранены. После завершения вы не сможете вносить правки и будете перенаправлены на страницу отчета.
+            Сохраним все замеры и закроем инвентаризацию. После этого таблица будет доступна только для просмотра и экспорта.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

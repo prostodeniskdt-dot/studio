@@ -1,4 +1,6 @@
-import type { InventoryLine, Product } from '@/lib/types';
+import type { InventoryLine } from '@/lib/types';
+
+type Product = { bottleVolumeMl: number; costPerBottle?: number | null; portionVolumeMl?: number | null };
 
 /**
  * Calculates the theoretical end stock in milliliters.
@@ -138,7 +140,7 @@ export function calculateDifferencePercent(differenceVolume: number, line: Parti
  * ```
  */
 export function calculateLineFields(line: Partial<InventoryLine>, product: Product) {
-  if (line.stockMode === 'pieces') {
+  if (line.stockMode && line.stockMode !== 'volume_ml') {
     return {
       theoreticalEndStock: 0,
       differenceVolume: 0,

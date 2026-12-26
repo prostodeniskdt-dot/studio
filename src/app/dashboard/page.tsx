@@ -6,7 +6,6 @@ import { PlusCircle, Loader2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { SessionsList } from "@/components/dashboard/sessions-list";
-import { HelpIcon } from '@/components/ui/help-icon';
 import { useRouter } from 'next/navigation';
 import type { InventorySession } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
@@ -87,22 +86,21 @@ export default function SessionsPage() {
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <h1 className="text-3xl font-bold tracking-tight">Инвентаризации</h1>
-        <div className="flex flex-wrap gap-2">
-          <ImportBlankInventory />
-          <Button onClick={handleCreateSession} disabled={isLoading || isCreating || !!hasDataLoadingError || !barId || !allowMutate}>
+      <section className="mb-8 rounded-2xl bg-sidebar p-6 text-white md:p-9">
+        <p className="mb-3 text-xs font-bold uppercase tracking-[.17em] text-sidebar-primary">
+          {user?.barAccess === 'owner' ? user.profile?.establishment || 'Мой бар' : 'Команда бара'}
+        </p>
+        <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Инвентаризации</h1>
+        {allowMutate && <div className="mt-6 flex flex-wrap gap-3">
+          <Button className="h-11 bg-sidebar-primary font-bold text-sidebar-primary-foreground hover:bg-yellow-300" onClick={handleCreateSession}
+            disabled={isLoading || isCreating || !!hasDataLoadingError || !barId}>
             {isCreating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlusCircle className="mr-2 h-4 w-4" />}
             Начать инвентаризацию
           </Button>
-        </div>
-      </div>
-      <div className="mb-4 flex items-center gap-2">
-        <HelpIcon 
-          description="Создавайте и управляйте инвентаризациями. Начните новую инвентаризацию, чтобы отслеживать остатки продуктов. Завершенные инвентаризации сохраняются для истории."
-        />
-        <span className="text-sm text-muted-foreground">Подсказка работы раздела</span>
-      </div>
+          <div className="text-foreground [&_button]:h-11"><ImportBlankInventory /></div>
+        </div>}
+      </section>
+      <h2 className="mb-4 text-xl font-semibold">История пересчётов</h2>
       {isLoading ? (
          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {[...Array(3)].map((_, i) => (

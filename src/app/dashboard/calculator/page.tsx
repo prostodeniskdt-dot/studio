@@ -20,7 +20,7 @@ import { ProductSearch } from '@/components/products/product-search';
 import { expandPremixToIngredients } from '@/lib/premix-utils';
 import { Checkbox } from '@/components/ui/checkbox';
 import { calculateVolumeMl, formatVolumeMlForDisplay } from '@/lib/calculator';
-import { patchInventorySessionInLineChunks } from '@/lib/sessions/chunked-patch';
+import { saveInventory } from '@/lib/sessions/save';
 import { pickLatestInProgressSession } from '@/lib/sessions/pick-latest-active';
 
 export default function UnifiedCalculatorPage() {
@@ -142,15 +142,19 @@ export default function UnifiedCalculatorPage() {
   };
 
 
+  React.useEffect(() => {
+    setCalculatedVolume(null);
+  }, [currentWeight, emptyWeight, fullWeight, bottleVolume]);
+
   const handleCalculate = () => {
     setCalculatedVolume(null);
     setCalculationMethod(null);
     setVolumeRoundingStepMl(null);
 
-    const bv = parseFloat(bottleVolume);
-    const fw = parseFloat(fullWeight);
-    const ew = parseFloat(emptyWeight);
-    const cw = parseFloat(currentWeight);
+    const bv = parseFloat(bottleVolume.replace(',', '.'));
+    const fw = parseFloat(fullWeight.replace(',', '.'));
+    const ew = parseFloat(emptyWeight.replace(',', '.'));
+    const cw = parseFloat(currentWeight.replace(',', '.'));
 
     const result = calculateVolumeMl({
       bottleVolumeMl: bv,
@@ -210,82 +214,29 @@ export default function UnifiedCalculatorPage() {
             return;
         }
         
-        // Если это примикс и включено разложение на ингредиенты
-        if (isPremix && shouldExpandPremix && selectedProduct.premixIngredients && selectedProduct.premixIngredients.length > 0) {
-          // Разложить примикс на ингредиенты
-          const ingredients = expandPremixToIngredients(selectedProduct, volume);
-          const detailRes = await fetch(`/api/sessions/${activeSession.id}`, {
-            cache: 'no-store',
-          });
-          const detailJson = await detailRes.json();
-          if (!detailRes.ok || detailJson?.ok === false) throw new Error(detailJson?.error || 'Failed');
-          const existingLines = (detailJson.lines ?? []) as InventoryLine[];
-
-          const payloadLines = ingredients.map((ing) => {
-            const existing = existingLines.find((l) => l.productId === ing.productId);
-            const existingEndStock = existing?.endStock ?? 0;
-            const newEndStock = sendMode === 'add' ? existingEndStock + ing.volumeMl : ing.volumeMl;
-            return {
-              id: existing?.id ?? `calc_${activeSession.id}_${ing.productId}`,
-              productId: ing.productId,
-              startStock: existing?.startStock ?? 0,
-              purchases: existing?.purchases ?? 0,
-              sales: existing?.sales ?? 0,
-              endStock: newEndStock,
-              theoreticalEndStock: existing?.theoreticalEndStock ?? 0,
-              differenceVolume: existing?.differenceVolume ?? 0,
-              differenceMoney: existing?.differenceMoney ?? 0,
-              differencePercent: (existing as any)?.differencePercent ?? 0,
-            };
-          });
-
-          await patchInventorySessionInLineChunks(activeSession.id, { upsertLines: payloadLines });
-
-          toast({
-            title: "Премикс разложен на ингредиенты",
-            description: `Создано/обновлено ${ingredients.length} ингредиентов в инвентаризации. Режим: ${sendMode === 'add' ? 'прибавить' : 'установить'}.`,
-          });
-        } else {
-          // Обычная логика (как раньше) - создать/обновить одну линию для продукта/примикса
-          const detailRes = await fetch(`/api/sessions/${activeSession.id}`, {
-            cache: 'no-store',
-          });
-          const detailJson = await detailRes.json();
-          if (!detailRes.ok || detailJson?.ok === false) throw new Error(detailJson?.error || 'Failed');
-          const existingLines = (detailJson.lines ?? []) as InventoryLine[];
-          const existing = existingLines.find((l) => l.productId === selectedProductId);
-          const existingEndStock = existing?.endStock ?? 0;
-          const newEndStock = sendMode === 'add' ? existingEndStock + volume : volume;
-
-          const payloadLine = {
-            id: existing?.id ?? `calc_${activeSession.id}_${selectedProductId}`,
-            productId: selectedProductId,
-            startStock: existing?.startStock ?? 0,
-            purchases: existing?.purchases ?? 0,
-            sales: existing?.sales ?? 0,
-            endStock: newEndStock,
-            theoreticalEndStock: existing?.theoreticalEndStock ?? 0,
-            differenceVolume: existing?.differenceVolume ?? 0,
-            differenceMoney: existing?.differenceMoney ?? 0,
-            differencePercent: (existing as any)?.differencePercent ?? 0,
-          };
-
-          const patchRes = await fetch(`/api/sessions/${activeSession.id}`, {
-            method: 'PATCH',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ upsertLines: [payloadLine] }),
-          });
-          const patchJson = await patchRes.json();
-          if (!patchRes.ok || patchJson?.ok === false) throw new Error(patchJson?.error || 'Failed');
-
-          toast({
-            title: "Данные отправлены",
-            description:
-              sendMode === 'add'
-                ? `Остаток для продукта ${buildProductDisplayName(selectedProduct.name, selectedProduct.bottleVolumeMl)} (${volume} мл) прибавлен к существующему остатку (${existingEndStock} мл). Итого: ${newEndStock} мл.`
-                : `Остаток для продукта ${buildProductDisplayName(selectedProduct.name, selectedProduct.bottleVolumeMl)} установлен в ${newEndStock} мл (было ${existingEndStock} мл).`,
-          });
+        const ingredients = isPremix && shouldExpandPremix && selectedProduct.premixIngredients?.length
+          ? expandPremixToIngredients(selectedProduct, volume)
+          : [{ productId: selectedProduct.id, volumeMl: volume }];
+        const response = await fetch('/api/sessions/' + activeSession.id, { cache: 'no-store' });
+        const detail = await response.json();
+        if (!response.ok || !detail.ok) throw new Error('Не удалось получить остатки');
+        const lines: InventoryLine[] = detail.lines;
+        const amounts = new Map<string, number>();
+        for (const ing of ingredients) amounts.set(ing.productId, (amounts.get(ing.productId) ?? 0) + ing.volumeMl);
+        const upsertLines = [];
+        const addProductLines = [];
+        for (const [productId, ml] of amounts) {
+          const existing = lines.find(l => l.productId === productId);
+          if (!existing) addProductLines.push({ productId, endStock: ml });
+          else {
+            if (existing.stockMode !== 'volume_ml') throw new Error('Для этой позиции не используется объём в мл.');
+            const endStock = ml + (sendMode === 'add' ? existing.endStock : 0);
+            upsertLines.push({ ...existing, counted: true, endStock });
+          }
         }
+        await saveInventory(activeSession.id, { upsertLines, addProductLines });
+        setCalculatedVolume(null);
+        toast({ title: 'Остатки сохранены', description: activeSession.name });
     } catch (serverError: unknown) {
         const errorMessage = serverError instanceof Error ? serverError.message : 'Не удалось отправить данные в инвентаризацию';
         toast({

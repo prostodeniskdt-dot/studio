@@ -6,7 +6,7 @@ import {
 } from './parse-pdf';
 import type { ParsedSessionFile } from './session-file-import';
 import { parseSessionImportText } from './session-file-import';
-import { parseInventoryBlankXlsx, xlsxBufferToSemicolonText } from './parse-xlsx';
+import { readSheet } from './parse-xlsx';
 
 export type SessionImportFormat = 'csv' | 'xlsx' | 'pdf';
 
@@ -73,18 +73,18 @@ export async function parseSessionUploadBuffer(
   }
 
   if (fmt === 'xlsx') {
-    const synthetic = xlsxBufferToSemicolonText(buf);
-    let parsed = parseSessionImportText(synthetic);
-    if (parsed.kind === 'unknown') {
-      const rows = parseInventoryBlankXlsx(buf);
-      if (rows.length >= 1) {
-        parsed = { kind: 'accountant_blank', rows };
-      }
-    }
+    const synthetic = readSheet(buf);
+    if (Array.isArray(synthetic)) return { kind: 'accountant_blank', rows: synthetic };
+    const parsed = parseSessionImportText(synthetic);
     return withGenericFallback(synthetic, parsed);
   }
 
   const text = await extractInventoryPdfText(buf);
+  if (/масса\s+тары/i.test(text)) {
+    const rows = parseBlankRowsFromPdfExtractedText(text);
+    if (!rows.length) throw new Error('В таблице не удалось выделить данные о таре.');
+    return { kind: 'accountant_blank', rows };
+  }
   let parsed = parseSessionImportText(text);
   if (parsed.kind === 'unknown') {
     const rows = parseBlankRowsFromPdfExtractedText(text);

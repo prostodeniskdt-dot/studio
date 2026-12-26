@@ -59,11 +59,8 @@ import {
   saveExportPreference,
   type SessionExportPreference,
 } from '@/lib/session-export/mirror-format';
-import {
-  patchInventorySessionInLineChunks,
-  SESSION_PATCH_LINES_CHUNK_SIZE,
-  chunkArray,
-} from '@/lib/sessions/chunked-patch';
+import { saveInventory } from '@/lib/sessions/save';
+import { changedLines, mergeDraft } from '@/lib/sessions/draft';
 
 export default function SessionPage() {
   const params = useParams();
@@ -74,6 +71,9 @@ export default function SessionPage() {
   const router = useRouter();
 
   const barId = getWorkingBarId(user);
+  const draftKey = 'barboss:draft:' + user?.id + ':' + barId + ':' + id;
+  const [conflicts, setConflicts] = React.useState<InventoryLine[]>([]);
+  const [draftError, setDraftError] = React.useState(false);
   
   const [isDeletingSession, setIsDeletingSession] = React.useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
@@ -161,7 +161,16 @@ export default function SessionPage() {
         if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed to load session');
         if (!cancelled) {
           setSession(json.session ?? null);
-          setLines(json.lines ?? []);
+          const saved = json.lines ?? [];
+          setLines(saved);
+          let draft: InventoryLine[] = [];
+          try {
+            const raw = sessionStorage.getItem(draftKey);
+            if (raw && json.session.status === 'in_progress') draft = JSON.parse(raw);
+          } catch { setDraftError(true); }
+          const restored = mergeDraft(saved, Array.isArray(draft) ? draft : []);
+          setLocalLines(restored.merged);
+          setConflicts(restored.conflicts);
         }
       } catch (e) {
         const err = e instanceof Error ? e : new Error(String(e));
@@ -177,7 +186,7 @@ export default function SessionPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, id]);
+  }, [user, id, draftKey]);
 
   React.useEffect(() => {
     // Использовать кэшированную сессию если есть, иначе проверять загрузку
@@ -221,22 +230,23 @@ export default function SessionPage() {
     }
   }, [sessionError, toast]);
 
+  const changes = React.useMemo(() =>
+    lines && localLines ? changedLines(lines, localLines) : [], [lines, localLines]);
+  const hasUnsavedChanges = changes.length > 0;
   React.useEffect(() => {
-    if (lines) {
-      setLocalLines(lines);
-    } else {
-      setLocalLines([]);
-    }
-  }, [lines]);
+    if (!session || session.id !== id || !user || session.barId !== barId || !lines || !localLines) return;
+    try {
+      if (changes.length || conflicts.length) sessionStorage.setItem(draftKey, JSON.stringify([...changes, ...conflicts]));
+      else sessionStorage.removeItem(draftKey);
+    } catch { setDraftError(true); }
+  }, [changes, conflicts, draftKey, session, id, lines, localLines, barId, user]);
+  React.useEffect(() => {
+    if (!hasUnsavedChanges && !conflicts.length) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasUnsavedChanges, conflicts]);
 
-  const originalLines = React.useMemo(() => lines, [lines]);
-
-  const hasUnsavedChanges = React.useMemo(() => {
-    if (!originalLines || !localLines) return false;
-    if (originalLines.length !== localLines.length) return true;
-    return JSON.stringify(originalLines) !== JSON.stringify(localLines);
-  }, [originalLines, localLines]);
-  
   const productsInSession = React.useMemo(() => {
     if (!localLines) return new Set();
     return new Set(localLines.map(line => line.productId));
@@ -312,47 +322,15 @@ export default function SessionPage() {
     }
 
     try {
-      const supplierId = line.product.defaultSupplierId || '';
-
-      const ordersRes = await fetch('/api/purchase-orders', {
-        cache: 'no-store',
+      const response = await fetch('/api/purchase-orders', {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ productId: line.product.id }),
       });
-      const ordersJson = await ordersRes.json();
-      if (!ordersRes.ok || ordersJson?.ok === false) throw new Error(ordersJson?.error || 'Failed');
-      const orders = (ordersJson.orders ?? []) as Array<{ id: string; supplierId: string; status: string }>;
-
-      let orderId = orders.find((o) => o.status === 'draft' && o.supplierId === supplierId)?.id;
-      if (!orderId) {
-        const createRes = await fetch('/api/purchase-orders', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            order: {
-              supplierId,
-              status: 'draft',
-              orderDate: new Date().toISOString(),
-            },
-          }),
-        });
-        const createJson = await createRes.json();
-        if (!createRes.ok || createJson?.ok === false) throw new Error(createJson?.error || 'Failed');
-        orderId = createJson.order?.id;
-      }
-      if (!orderId) throw new Error('Order not created');
-
-      await fetch(`/api/purchase-orders/${orderId}`, {
-        method: 'PATCH',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ addLine: { productId: line.product.id } }),
-      });
-
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || 'Проверьте заказ.');
       toast({
-        title: 'Продукт добавлен в заказ',
-        description: `${buildProductDisplayName(line.product.name, line.product.bottleVolumeMl)} добавлен в заказ${line.product.defaultSupplierId ? '' : ' (без указания поставщика)'}.`,
+        title: result.alreadyAdded ? 'Товар уже есть в заказе' : 'Товар добавлен в заказ',
+        description: buildProductDisplayName(line.product.name, line.product.bottleVolumeMl),
       });
     } catch (error) {
       console.error('Error adding to order:', error);
@@ -383,6 +361,7 @@ export default function SessionPage() {
 
       setSession(json.session ?? null);
       setLines(json.lines ?? []);
+      setLocalLines(json.lines ?? []);
       toast({ title: "Продукт добавлен", description: `"${buildProductDisplayName(product.name, product.bottleVolumeMl)}" добавлен в инвентаризацию.` });
       setIsAddProductOpen(false);
     } catch (serverError: unknown) {
@@ -397,100 +376,29 @@ export default function SessionPage() {
     }
   };
   
-  const handleSaveChanges = async () => {
-    if (!localLines || !user) return;
-    setIsSaving(true);
+  const persist = async (close: boolean) => {
+    if (!lines || !user || isSaving || isCompleting || isImporting || conflicts.length) return;
+    const setBusy = close ? setIsCompleting : setIsSaving;
+    setBusy(true);
     try {
-      const payloadLines =
-        localLines
-          .map((line) => {
-            const product = allProducts?.find((p) => p.id === line.productId);
-            if (!product) return null;
-            const calculatedFields = calculateLineFields(line, product);
-            const { startStock, purchases, sales, endStock } = line;
-            return {
-              id: line.id,
-              productId: line.productId,
-              stockMode: line.stockMode === 'pieces' ? 'pieces' : 'volume_ml',
-              startStock,
-              purchases,
-              sales,
-              endStock,
-              theoreticalEndStock: calculatedFields.theoreticalEndStock,
-              differenceVolume: calculatedFields.differenceVolume,
-              differenceMoney: calculatedFields.differenceMoney,
-              differencePercent: calculatedFields.differencePercent ?? 0,
-            };
-          })
-          .filter(Boolean) as any[];
-
-      let lastSession: InventorySession | null = null;
-      let lastLines: InventoryLine[] = [];
-      for (const chunk of chunkArray(payloadLines, SESSION_PATCH_LINES_CHUNK_SIZE)) {
-        const res = await fetch(`/api/sessions/${id}`, {
-          method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ upsertLines: chunk }),
-        });
-        const json = await res.json();
-        if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
-        lastSession = json.session ?? lastSession;
-        lastLines = (json.lines as InventoryLine[]) ?? lastLines;
-      }
-
-      setSession(lastSession);
-      setLines(lastLines);
-      toast({ title: "Изменения сохранены" });
-    } catch (serverError: unknown) {
-        const errorMessage = serverError instanceof Error ? serverError.message : 'Не удалось сохранить изменения';
-        toast({
-            variant: "destructive",
-            title: "Ошибка сохранения",
-            description: errorMessage,
-        });
-    } finally {
-        setIsSaving(false);
-    }
+      const result = await saveInventory(id, {
+        upsertLines: changes,
+        ...(close ? {
+          session: { status: 'completed' as const },
+          snapshot: lines.map(({ id, revision }) => ({ id, revision })),
+        } : {}),
+      });
+      setSession(result.session);
+      setLines(result.lines);
+      setLocalLines(result.lines);
+      addSession(result.session);
+      toast({ title: close ? 'Инвентаризация завершена' : 'Изменения сохранены' });
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Запись не подтверждена',
+        description: error instanceof Error ? error.message : 'Проверьте соединение и повторите.' });
+    } finally { setBusy(false); }
   };
 
-  const handleCompleteSession = async () => {
-    if (!user) return;
-    setIsCompleting(true);
-    try {
-      if (hasUnsavedChanges) {
-          await handleSaveChanges();
-      }
-      const res = await fetch(`/api/sessions/${id}`, {
-        method: 'PATCH',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ session: { status: 'completed', closedAt: new Date().toISOString() } }),
-      });
-      const json = await res.json();
-      if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
-      const closed = json.session as InventorySession | null | undefined;
-      setSession(closed ?? null);
-      if (closed) {
-        addSession(closed);
-      }
-      toast({
-          title: "Инвентаризация завершена",
-          description: "Инвентаризация завершена.",
-      });
-      router.push('/dashboard/sessions');
-    } catch(serverError: unknown) {
-        const errorMessage = serverError instanceof Error ? serverError.message : 'Не удалось завершить инвентаризацию';
-        toast({
-            variant: "destructive",
-            title: "Ошибка",
-            description: errorMessage,
-        });
-    } finally {
-      setIsCompleting(false);
-    }
-  };
-  
   const handleSessionExport = React.useCallback(
     async (mode: 'mirror' | 'csv' | 'xlsx' | 'pdf') => {
       if (!localLines || !allProducts) return;
@@ -533,6 +441,7 @@ export default function SessionPage() {
         : 'Экспорт в CSV';
 
   const handleImportClick = () => {
+    if (hasUnsavedChanges) { toast({ title: 'Сначала сохраните замеры' }); return; }
     fileInputRef.current?.click();
   };
 
@@ -659,6 +568,7 @@ export default function SessionPage() {
               startStock: isNaN(data.startStock) ? line.startStock : data.startStock,
               purchases: isNaN(data.purchases) ? line.purchases : data.purchases,
               sales: isNaN(data.sales) ? line.sales : data.sales,
+              counted: isNaN(data.endStock) ? line.counted : true,
               endStock: isNaN(data.endStock) ? line.endStock : data.endStock,
             };
             changesMade = true;
@@ -692,8 +602,9 @@ export default function SessionPage() {
           const cells = splitDelimitedQuotedRow(rowStr, appDelim);
           if (cells.length < 2) continue;
           const displayName = cells[0]!.trim();
+          if (!cells[1]?.trim()) continue;
           const endVal = Number(String(cells[1]).replace(/\s/g, '').replace(',', '.'));
-          if (!displayName || Number.isNaN(endVal)) continue;
+          if (!displayName || !Number.isFinite(endVal) || endVal < 0) continue;
           const idx = updatedLines.findIndex((line) => {
             const product = allProducts.find((p) => p.id === line.productId);
             if (!product) return false;
@@ -702,7 +613,7 @@ export default function SessionPage() {
             );
           });
           if (idx >= 0) {
-            updatedLines[idx] = { ...updatedLines[idx]!, endStock: endVal };
+            updatedLines[idx] = { ...updatedLines[idx]!, counted: true, endStock: endVal };
             changesMade = true;
           }
         }
@@ -745,14 +656,14 @@ export default function SessionPage() {
       let currentLines: InventoryLine[] = [...(localLines || [])];
       const createdByImport = new Map<string, Product>();
 
-      type LineAdd = { productId: string; stockMode: 'volume_ml' | 'pieces'; endStock: number };
+      type LineAdd = { productId: string; stockMode: NonNullable<InventoryLine['stockMode']>; counted: boolean; revision?: number; endStock: number };
       const addsByProduct = new Map<string, LineAdd>();
       const upsertByLineId = new Map<
         string,
         {
           id: string;
           productId: string;
-          stockMode: 'volume_ml' | 'pieces';
+          stockMode: NonNullable<InventoryLine['stockMode']>; counted: boolean; revision?: number;
           startStock: number;
           purchases: number;
           sales: number;
@@ -764,6 +675,7 @@ export default function SessionPage() {
         }
       >();
 
+      parsed.rows.forEach(resolveImportRowEconomics);
       for (const row of parsed.rows) {
         const econ = resolveImportRowEconomics(row);
         const match = findBestProductMatch(row, mutableCandidates, wantPremix);
@@ -779,6 +691,7 @@ export default function SessionPage() {
                 name: row.name,
                 category,
                 bottleVolumeMl: econ.defaultBottleMl,
+                emptyBottleWeightG: row.tareG,
                 usesVolumeCalculator: econ.usesVolumeCalculator,
                 isPremix: wantPremix,
                 ...(wantPremix ? { costCalculationMode: 'manual' as const } : {}),
@@ -813,6 +726,7 @@ export default function SessionPage() {
 
         const existingLine = currentLines.find((l) => l.productId === productId);
         if (existingLine) {
+          if (row.quantityFact == null) continue;
           const calc = calculateLineFields(
             {
               ...existingLine,
@@ -822,7 +736,7 @@ export default function SessionPage() {
             productForCalc
           );
           upsertByLineId.set(existingLine.id, {
-            id: existingLine.id,
+            id: existingLine.id, revision: existingLine.revision, counted: true,
             productId,
             stockMode: econ.stockMode,
             startStock: existingLine.startStock,
@@ -836,6 +750,7 @@ export default function SessionPage() {
           });
         } else {
           addsByProduct.set(productId, {
+            counted: row.quantityFact != null,
             productId,
             stockMode: econ.stockMode,
             endStock: econ.endStock,
@@ -846,7 +761,7 @@ export default function SessionPage() {
       const addPayload = [...addsByProduct.values()];
       const upserts = [...upsertByLineId.values()];
       if (upserts.length > 0 || addPayload.length > 0) {
-        const jb = await patchInventorySessionInLineChunks(id, {
+        const jb = await saveInventory(id, {
           ...(addPayload.length > 0 ? { addProductLines: addPayload } : {}),
           ...(upserts.length > 0 ? { upsertLines: upserts } : {}),
         });
@@ -889,6 +804,7 @@ export default function SessionPage() {
   }
 
   // Использовать effectiveSession для проверки существования
+  if (sessionError && !effectiveSession) return <Alert variant="destructive"><AlertTitle>Ошибка загрузки</AlertTitle><AlertDescription>{sessionError.message}</AlertDescription></Alert>;
   if (!effectiveSession) {
     // Проверка уже обработана в useEffect с таймаутом
     return (
@@ -943,6 +859,25 @@ export default function SessionPage() {
           <span className="text-sm text-muted-foreground">Подсказка работы раздела</span>
         </div>
       )}
+      {conflicts.length > 0 && <div className="mb-4 rounded-xl border border-amber-400 bg-amber-50 p-4 text-slate-950">
+        <h2 className="font-bold">Замеры изменились на другом устройстве</h2>
+        {conflicts.map(edit => {
+          const saved = lines?.find(l => l.id === edit.id);
+          const resolve = () => setConflicts(prev => prev.filter(c => c.id !== edit.id));
+          return <div key={edit.id} className="my-2 flex flex-wrap items-center gap-2">
+            {allProducts?.find(p => p.id === edit.productId)?.name}
+            <Button variant="outline" onClick={resolve}>Оставить {saved?.counted ? saved.endStock : 'пропуск'}</Button>
+            <Button onClick={() => {
+              setLocalLines(prev => prev?.map(l => l.id === edit.id ? { ...edit, revision: l.revision } : l) ?? null);
+              resolve();
+            }}>Мой замер · {edit.counted ? edit.endStock : 'пропуск'}</Button>
+          </div>;
+        })}
+      </div>}
+      {isEditable && <p className="mb-3 text-sm font-medium" role="status">{isSaving || isCompleting ? 'Сохраняем…' :
+        hasUnsavedChanges ? (draftError ? 'Не сохранено. Не закрывайте страницу.' : 'Черновик в этой вкладке · изменений: ' + changes.length) :
+        'Нет несохранённых изменений'}</p>}
+      <fieldset disabled={isSaving || isCompleting || isImporting || !!conflicts.length} className="min-w-0">
       <SessionActions
         isEditable={isEditable}
         isSaving={isSaving}
@@ -951,9 +886,9 @@ export default function SessionPage() {
         deleteProgress={deleteProgress}
         hasUnsavedChanges={hasUnsavedChanges}
         sessionName={effectiveSession.name}
-        onAddProduct={() => setIsAddProductOpen(true)}
-        onSave={handleSaveChanges}
-        onComplete={handleCompleteSession}
+        onAddProduct={() => hasUnsavedChanges ? toast({ title: 'Сначала сохраните замеры' }) : setIsAddProductOpen(true)}
+        onSave={() => persist(false)}
+        onComplete={() => persist(true)}
         onDelete={handleDeleteSession}
         onImportClick={handleImportClick}
         onSessionExport={handleSessionExport}
@@ -973,6 +908,7 @@ export default function SessionPage() {
         />
       ))}
       </div>
+      </fieldset>
        <Dialog open={isAddProductOpen} onOpenChange={setIsAddProductOpen}>
         <DialogContent>
             <DialogHeader>

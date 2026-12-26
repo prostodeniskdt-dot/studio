@@ -1,4 +1,5 @@
 'use client';
+import { buildSessionExportAoa, downloadSessionExport, DEFAULT_EXPORT_PREF } from '@/lib/session-export/mirror-format';
 
 import Link from "next/link";
 import type { InventorySession } from "@/lib/types";
@@ -158,47 +159,10 @@ export function SessionsList({ sessions, barId }: SessionsListProps) {
         return;
       }
 
-      // Helper function to escape CSV values - always wrap in quotes for consistency
-      const escapeCSV = (value: string | number): string => {
-        const stringValue = String(value);
-        // Always wrap in quotes and escape double quotes by doubling them
-        return `"${stringValue.replace(/"/g, '""')}"`;
-      };
+      const pref = { ...DEFAULT_EXPORT_PREF, layout: 'compact_blank' as const, sourceBaseName: session.name };
+      const sheet = buildSessionExportAoa(pref, lines, new Map(allProducts.map(p => [p.id, p])), { sessionName: session.name });
+      await downloadSessionExport(sheet, pref, session.id, session.name);
 
-      // Use semicolon as separator for Russian locale Excel compatibility
-      const SEPARATOR = ';';
-      const headers = ["Наименование продукта", "Фактический остаток (мл)"];
-      const headerRow = headers.map(escapeCSV).join(SEPARATOR);
-      
-      // Data rows - только название продукта и фактический остаток
-      const rows = lines.map(line => {
-        const product = allProducts.find(p => p.id === line.productId);
-        return [
-          product ? buildProductDisplayName(product.name, product.bottleVolumeMl) : '',
-          line.endStock
-        ].map(escapeCSV).join(SEPARATOR);
-      });
-
-      // Use \r\n for Windows compatibility
-      const csvContent = [headerRow, ...rows].join('\r\n');
-      
-      // Add UTF-8 BOM at the beginning of the string for Excel compatibility
-      const BOM = '\uFEFF';
-      const csvWithBOM = BOM + csvContent;
-      
-      // Use data URI with proper encoding - this works better than encodeURI for CSV
-      const dataUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvWithBOM);
-      const link = document.createElement("a");
-      link.setAttribute("href", dataUri);
-      const sessionDate =
-        typeof (session as any).createdAt === 'string'
-          ? new Date((session as any).createdAt).toLocaleDateString('ru-RU').replace(/\./g, '-')
-          : new Date().toLocaleDateString('ru-RU').replace(/\./g, '-');
-      link.setAttribute("download", `inventory_${sessionDate}_${session.id}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      
       toast({ 
         title: "Экспорт завершен", 
         description: "Данные инвентаризации выгружены в CSV файл." 

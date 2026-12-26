@@ -24,6 +24,21 @@ export async function GET(req: Request) {
   }
 }
 
+export async function DELETE(req: Request) {
+  try {
+    const id = await requireUserId(req);
+    const { confirmation } = await readJson<{ confirmation: string }>(req);
+    if (confirmation !== 'УДАЛИТЬ') return jsonResponse({ ok: false }, { status: 400 });
+    await prisma.userProfile.updateMany({
+      where: { id, deletionRequestedAt: null },
+      data: { deletionRequestedAt: new Date() },
+    });
+    return jsonResponse({ ok: true });
+  } catch {
+    return jsonResponse({ ok: false }, { status: 400 });
+  }
+}
+
 type PatchBody = {
   displayName?: string;
   city?: string | null;

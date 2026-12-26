@@ -69,7 +69,7 @@ export async function requireUserId(req: Request) {
     where: { tokenHash },
     include: { user: { include: { profile: true } } },
   });
-  if (!session) throw new Error('Not authenticated');
+  if (!session || session.user.profile.isBanned) throw new Error('Not authenticated');
   if (session.expiresAt.getTime() <= Date.now()) throw new Error('Session expired');
   return session.userId;
 }
@@ -83,7 +83,7 @@ export async function getUserFromSession(req: Request) {
     where: { tokenHash },
     include: { user: { include: { profile: true } } },
   });
-  if (!session) return null;
+  if (!session || session.user.profile.isBanned) return null;
   if (session.expiresAt.getTime() <= Date.now()) return null;
   return session.user;
 }

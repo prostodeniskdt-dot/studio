@@ -21,7 +21,7 @@ export function lineLooksLikeCompactAccountantHeader(line: string): boolean {
 }
 
 function headerCellMeansCode(c: string): boolean {
-  const t = c.trim().toLowerCase();
+  const t = c.replace(/^"|"$/g, '').trim().toLowerCase();
   return (
     t === 'код' ||
     /^код\.?$/.test(t) ||
@@ -34,7 +34,7 @@ function headerCellMeansCode(c: string): boolean {
 }
 
 function headerCellMeansName(c: string): boolean {
-  const t = c.trim().toLowerCase();
+  const t = c.replace(/^"|"$/g, '').trim().toLowerCase();
   return t.includes('наименование') || t.includes('название') || t === 'наим' || t.includes('ном. тов');
 }
 
@@ -50,7 +50,7 @@ function headerCellMeansUnit(c: string): boolean {
 
 /** Узкий бухгалтерский бланк (Код / Наименование / Ед. изм. + числа справа). */
 function isCompactAccountantHeaderLine(line: string, delimiter: string): boolean {
-  const parts = line.split(delimiter).map((s) => s.trim());
+  const parts = splitDelimitedQuotedRow(line, delimiter as SessionDelimiter);
   if (parts.length < 3) return false;
   const lc = parts.map((s) => s.toLowerCase());
   const codeHit = lc.some(headerCellMeansCode);

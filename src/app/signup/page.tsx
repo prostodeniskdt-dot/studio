@@ -72,6 +72,7 @@ export default function SignupPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           email: data.email,
+          acceptTerms: data.acceptTerms,
           password: data.password,
           displayName: data.name,
           city: data.city,

@@ -28,8 +28,13 @@ jobs:
       with:
         node-version: 20
         cache: 'npm'
-    - name: Install dependencies
-      run: npm ci
+    - name: Install from manifests only, as on Timeweb
+      run: |
+        install_dir=$(mktemp -d)
+        cp package.json package-lock.json "$install_dir/"
+        (cd "$install_dir" && npm ci)
+        mv "$install_dir/node_modules" .
+    - run: npm run db:generate
     - run: npm run db:migrate:deploy
     - run: npm run typecheck
     - run: npm test -- --runInBand

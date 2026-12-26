@@ -47,7 +47,7 @@ export function CookieBanner() {
   if (!showBanner) return null;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-background border-t shadow-lg p-4">
+    <div className="fixed bottom-0 left-0 right-0 z-50 bg-background border-t shadow-lg p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
       <div className="container mx-auto max-w-4xl">
         <div className="flex flex-col md:flex-row items-start md:items-center gap-4">
           <div className="flex-1">

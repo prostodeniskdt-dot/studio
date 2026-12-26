@@ -1,6 +1,6 @@
 import type { Reading } from './renpho';
 
-export type Station = { id: string; code: string };
+export type Station = { id: string; code?: string };
 export type Snapshot = { id: string; cycle: number; claimed: number; grams: number | null; remaining: number };
 
 export async function relay<T>(body: object): Promise<T> {
@@ -27,18 +27,21 @@ export function stopSharing(id: string) {
 }
 
 // Only publish changes in settled readings and a heartbeat. Live BLE frames stay local.
-export function publisher(id: string, alreadyUsed: number, onError: () => void) {
+export function publisher(id: string, alreadyUsed: number, onClaim: (cycle: number) => void, onError: () => void) {
   let sequence = 0;
   let lastCycle = 0;
   let reading: Reading | null = null;
   let closed = false;
+  let pending = Promise.resolve();
   function send() {
     if (closed) return;
     const remaining = reading ? Math.max(0, reading.until - Date.now()) : 0;
     const current = ++sequence;
-    relay({ action: 'publish', id, sequence: current, cycle: reading?.cycle ?? lastCycle,
+    pending = relay<{ claimed: number }>({ action: 'publish', id, sequence: current, cycle: reading?.cycle ?? lastCycle,
       grams: remaining && reading?.stable && reading.grams > 0 && reading.cycle > alreadyUsed ? reading.grams : null,
       remaining,
+    }).then(({ claimed }) => {
+      if (!closed) onClaim(claimed);
     }).catch(() => {
       if (!closed && current === sequence) onError();
     });
@@ -53,6 +56,11 @@ export function publisher(id: string, alreadyUsed: number, onError: () => void) 
         if (previous?.grams !== next?.grams || previous?.stable !== next?.stable ||
             previous?.cycle !== next?.cycle) send();
       }
+    },
+    async flush() {
+      const sent = pending;
+      await sent;
+      return !closed;
     },
     get cycle() { return lastCycle; },
     close() {

@@ -86,7 +86,7 @@ test('phone without Web Bluetooth receives a measurement from a second device in
   await fakeRenpho(page);
   await page.goto('/dashboard');
   await connect(page);
-  await page.getByText('Передать на телефон').click();
+  await page.getByText('Код для команды').click();
   const code = await page.getByLabel('Код передачи').innerText();
   const phone = await browser.newPage({ baseURL });
   const email = randomUUID() + '@example.invalid';
@@ -101,6 +101,7 @@ test('phone without Web Bluetooth receives a measurement from a second device in
   await expect(phone.getByLabel('Взвесить · Лайм')).toHaveCount(0);
   await phone.getByLabel('Взвесить · Мята').click();
   await expect(phone.getByText('Подключить по Bluetooth')).toHaveCount(0);
+  await phone.getByText('Ввести код сотрудника').click();
   await phone.getByLabel('Код весов').fill(code);
   await phone.getByText('Принять код').click();
   await expect(phone.getByText('Ждём стабильный вес')).toBeVisible();
@@ -145,4 +146,122 @@ test('relay isolates bars, expires stale values and grants exactly one claim', a
   expect((await post(publish)).ok()).toBe(false);
   await post({ action:'stop', id });
   expect((await post({action:'read',id})).status()).toBe(404);
+});
+
+test('same account finds a private scale across sessions without a code, including on mobile', async ({page, browser, baseURL}) => {
+  const account = { email: randomUUID() + '@example.invalid', password: randomUUID() };
+  expect((await page.request.post('/api/auth/signup', { data: { ...account, displayName: 'Владелец' } })).ok()).toBe(true);
+  await fakeRenpho(page);
+  await page.goto('/dashboard');
+  await connect(page);
+  await expect(page.getByText('Код для команды')).toBeVisible();
+  await expect(page.getByLabel('Код передачи')).toHaveCount(0);
+  const phone = await browser.newPage({ baseURL, viewport: {width: 390, height: 844} });
+  await phone.addInitScript(() => {
+    localStorage.setItem('cookie_consent', '{}');
+    Object.defineProperty(navigator, 'bluetooth', { value: undefined });
+    Object.defineProperty(navigator, 'standalone', { value: true });
+  });
+  expect((await phone.request.post('/api/auth/login', { data: account })).ok()).toBe(true);
+  await phone.goto('/dashboard');
+  await expect(phone.getByLabel('Установить BarBoss')).toHaveCount(0);
+  const nav = phone.getByRole('navigation', { name: 'Основная навигация' });
+  await expect(nav.getByText('RENPHO')).toBeVisible();
+  await frame(page, '55aa100004000004ed04');
+  await expect(nav.getByText('1261 г')).toBeVisible();
+  await nav.getByText('Расчёт').click();
+  await expect(phone.locator('#currentWeight')).toBeVisible();
+  await expect(nav.getByText('1261 г')).toBeVisible();
+  await nav.getByRole('button', { name: 'Весы' }).click();
+  await expect(phone.getByText(/Весы подключились через ваш аккаунт/)).toBeVisible();
+  await phone.getByText('Отключить весы').click();
+  await expect(phone.getByRole('button',{name:/Мои весы/})).toBeVisible();
+  await phone.getByRole('button',{name:/Мои весы/}).click();
+  await expect(phone.getByRole('dialog').getByText('Вес стабилен')).toBeVisible();
+  await page.getByText('Оставить только здесь').click();
+  await expect(page.getByText('Передать на телефон')).toBeVisible();
+  await expect(phone.getByRole('dialog').getByText(/Нет связи с весами/)).toBeVisible({timeout:9000});
+  await phone.close();
+});
+
+test('personal relay cannot be listed, read or claimed by colleagues, even with its ID', async ({page, browser, baseURL}) => {
+  const post = (data: object) => page.request.post('/api/scales',{ data });
+  const result = await (await post({ action:'share', personal:true })).json();
+  const id = result.id;
+  expect(id).toBeTruthy();
+  expect(result.code).toBeUndefined();
+  expect((await (await post({action:'discover'})).json()).stations).toEqual([{id}]);
+  expect((await post({ action:'publish', id, sequence:1, cycle:1, grams:1261, remaining:20000 })).ok()).toBe(true);
+  const colleague = await browser.newContext({ baseURL });
+  const email = randomUUID() + '@example.invalid';
+  expect((await colleague.request.post('/api/auth/signup', {data:{
+    email, password:randomUUID(), displayName:'Сотрудник',
+  }})).ok()).toBe(true);
+  expect((await page.request.post('/api/bar/members',{data:{email,role:'staff'}})).ok()).toBe(true);
+  const request = (data:object) => colleague.request.post('/api/scales',{data});
+  expect((await (await request({action:'discover'})).json()).stations).toEqual([]);
+  expect((await request({action:'invite',id})).status()).toBe(404);
+  expect((await request({action:'read',id})).status()).toBe(404);
+  expect((await request({action:'take',id,cycle:1,grams:1261})).status()).toBe(409);
+  expect((await post({action:'take',id,cycle:1,grams:1261})).ok()).toBe(true);
+  await colleague.close();
+});
+
+test('installed app has a safe offline screen and no cached account data', async ({page, context}) => {
+  await page.goto('/dashboard');
+  const manifest = await (await page.request.get('/manifest.json')).json();
+  expect(manifest.display).toBe('standalone');
+  for (const icon of manifest.icons) expect((await page.request.get(icon.src)).ok()).toBe(true);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText('Нет подключения')).toBeVisible();
+  await expect(page.getByText('Инвентаризации')).toHaveCount(0);
+  await context.setOffline(false);
+  await page.getByRole('button', {name:'Попробовать снова'}).click();
+  await expect(page.getByRole('heading', {name:'Инвентаризации',exact:true})).toBeVisible();
+});
+
+test('two scales require a choice and losing one never switches bottles', async ({page, browser, baseURL}) => {
+  const account = { email: randomUUID() + '@example.invalid', password: randomUUID() };
+  expect((await page.request.post('/api/auth/signup', { data: { ...account, displayName: 'Бар' } })).ok()).toBe(true);
+  const second = await browser.newContext({ baseURL });
+  expect((await second.request.post('/api/auth/login', { data: account })).ok()).toBe(true);
+  const start = async (client: typeof page.request, grams: number) => {
+    const { id } = await (await client.post('/api/scales', { data: { action: 'share', personal: true } })).json();
+    expect((await client.post('/api/scales', { data: {
+      action: 'publish', id, sequence: 1, cycle: 1, grams, remaining: 30000,
+    } })).ok()).toBe(true);
+    return id as string;
+  };
+  const id = await start(page.request, 1400);
+  await start(second.request, 900);
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Весы', exact: true }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByRole('button', { name: /Мои весы/ })).toHaveCount(2);
+  await panel.getByText('Мои весы · ' + id.slice(0, 4).toUpperCase()).click();
+  await expect(panel.getByText('1400 г')).toBeVisible();
+  expect((await page.request.post('/api/scales', { data: { action: 'stop', id } })).ok()).toBe(true);
+  await expect(panel.getByText(/Нет связи с весами/)).toBeVisible({ timeout: 8500 });
+  await expect(panel.getByRole('button', { name: /Мои весы/ })).toHaveCount(1);
+  await expect(panel.getByText('900 г')).toHaveCount(0);
+  await second.close();
+});
+
+test('install offers Safari instructions or a browser prompt and hides after install', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {value: 'iPhone Safari'}));
+  await page.goto('/dashboard');
+  const install = page.getByRole('button', {name:'Установить BarBoss'});
+  await install.click();
+  await expect(page.getByText(/На экран Домой/)).toBeVisible();
+  await page.getByText('Понятно').click();
+  await page.evaluate(() => {
+    const event = Object.assign(new Event('beforeinstallprompt'), {
+      prompt: async () => { window.dispatchEvent(new Event('appinstalled')); },
+    });
+    window.dispatchEvent(event);
+  });
+  await install.click();
+  await expect(install).toHaveCount(0);
 });

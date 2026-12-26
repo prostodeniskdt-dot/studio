@@ -3,8 +3,10 @@ import {
   SidebarProvider,
   Sidebar,
   SidebarInset,
-  SidebarTrigger,
 } from "@/components/ui/sidebar";
+import { InstallApp } from '@/components/install-app';
+import { MobileNav } from '@/components/mobile-nav';
+import { AppLogo } from '@/components/app-logo';
 import { UserNav } from "@/components/user-nav";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ClientOnly } from "@/components/client-only";
@@ -123,20 +125,22 @@ export default function DashboardLayout({
       <ProductsProvider>
         <SessionsProvider barId={barId}>
           <SuppliersProvider barId={barId}>
-            <ScaleProvider key={barId}>
+            <ScaleProvider key={JSON.stringify([barId, user?.id])}>
             <SidebarProvider>
               <div className="flex min-h-svh w-full min-w-0">
                 <Sidebar>
                   <AppSidebar />
                 </Sidebar>
-                <SidebarInset className="flex flex-col">
+                <SidebarInset className="flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
                   <ClientOnly>
-                    <header className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b bg-background/80 backdrop-blur-sm px-4 sm:px-6">
-                      <SidebarTrigger className="md:hidden" />
+                    <header className="sticky top-0 z-10 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-3 border-b pt-[env(safe-area-inset-top)] bg-background/80 backdrop-blur-sm px-4 sm:px-6">
+                      <AppLogo className="md:hidden" />
                       <div className="flex-1" />
-                      <ScaleButton />
+                      <InstallApp compact />
+                      <div className="hidden md:block"><ScaleButton /></div>
                       <UserNav />
                     </header>
+                    <MobileNav/>
                   </ClientOnly>
                   <main className="flex-1 flex flex-col p-4 sm:p-6">
                     <ErrorBoundary>

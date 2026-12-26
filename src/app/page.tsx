@@ -23,6 +23,7 @@ import {
 import { LoginAnimation } from '@/components/login-animation';
 import { RunningManLoader } from "@/components/running-man-loader";
 import { Footer } from "@/components/footer";
+import { InstallApp } from "@/components/install-app";
 
 const loginSchema = z.object({
   email: z.string().email({ message: "Неверный формат электронной почты" }),
@@ -212,6 +213,7 @@ export default function LoginPage() {
               </Link>
               .
             </p>
+            <div className="flex justify-center"><InstallApp /></div>
             <p className="text-center text-xs text-muted-foreground">
               Продолжая, вы соглашаетесь с нашей{" "}
               <Link

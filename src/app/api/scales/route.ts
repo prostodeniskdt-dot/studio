@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requireSession } from '@/lib/auth-server';
 import { resolveWorkingBarContext } from '@/lib/bar-access';
@@ -10,7 +10,9 @@ const id = z.string().uuid();
 const counter = z.number().int().min(0).max(2147483647);
 const grams = z.number().int().min(1).max(MAX_GRAMS);
 const command = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('share') }),
+  z.object({ action: z.literal('share'), personal: z.boolean().optional() }),
+  z.object({ action: z.literal('discover') }),
+  z.object({ action: z.literal('invite'), id }),
   z.object({ action: z.literal('stop'), id }),
   z.object({ action: z.literal('publish'), id, sequence: counter, cycle: counter,
     grams: grams.nullable(), remaining: z.number().int().min(0).max(FRESH_MS) }),
@@ -18,6 +20,10 @@ const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('read'), id }),
   z.object({ action: z.literal('take'), id, cycle: counter, grams }),
 ]);
+// Private stations have no usable six-digit invite until explicitly requested.
+// Keep the existing unique (barId, code) schema and support older clients.
+const privatePrefix = 'self:';
+const inviteCode = () => String(randomInt(100000, 1000000));
 const lease = 12_000;
 const reply = (data: object, status = 200) =>
   jsonResponse(data, { status, headers: { 'cache-control': 'no-store' } });
@@ -41,36 +47,55 @@ export async function POST(req: Request) {
       const station = await prisma.$transaction(async tx => {
         await tx.scaleStation.deleteMany({ where: { sessionId } });
         return tx.scaleStation.create({
-          data: { sessionId, barId, code: String(randomInt(100000, 1000000)), expiresAt, validUntil: now },
+          data: { sessionId, barId, code: cmd.personal ? privatePrefix + randomUUID() : inviteCode(), expiresAt, validUntil: now },
           select: { id: true, code: true },
         });
       });
-      return reply(station);
+      return reply(cmd.personal ? { id: station.id } : station);
     }
     if (cmd.action === 'stop') {
       await stations.deleteMany({ where: { id: cmd.id, sessionId, barId } });
       return reply({ ok: true });
     }
     const active = { barId, expiresAt: { gt: now } };
+    const ownSession = { userId, expiresAt: { gt: now } };
+    if (cmd.action === 'discover') {
+      const mine = await stations.findMany({
+        where: { ...active, session: ownSession }, select: { id: true }, orderBy: { id: 'asc' },
+      });
+      return reply({ stations: mine });
+    }
+    if (cmd.action === 'invite') {
+      const [station] = await stations.updateManyAndReturn({
+        where: { ...active, id: cmd.id, sessionId },
+        data: { code: inviteCode() }, select: { id: true, code: true },
+      });
+      return station ? reply(station) : missing();
+    }
     if (cmd.action === 'publish') {
-      const updated = await stations.updateMany({
+      const [updated] = await stations.updateManyAndReturn({
         where: { ...active, id: cmd.id, sessionId, sequence: { lt: cmd.sequence }, cycle: { lte: cmd.cycle } },
         data: { cycle: cmd.cycle, sequence: cmd.sequence, grams: cmd.grams,
           validUntil: new Date(now.getTime() + cmd.remaining), expiresAt },
+        select: { claimed: true },
       });
-      return updated.count ? reply({ ok: true }) : missing();
+      return updated ? reply(updated) : missing();
     }
+    const readable = {
+      ...active,
+      OR: [{ session: ownSession }, { NOT: { code: { startsWith: privatePrefix } } }],
+    };
     // Only one receiver may consume the displayed measurement, even across instances.
     if (cmd.action === 'take') {
       const updated = await stations.updateMany({
-        where: { ...active, id: cmd.id, cycle: cmd.cycle, grams: cmd.grams,
+        where: { ...readable, id: cmd.id, cycle: cmd.cycle, grams: cmd.grams,
           validUntil: { gt: now }, claimed: { lt: cmd.cycle } },
         data: { claimed: cmd.cycle },
       });
       return updated.count ? reply({ ok: true }) : reply({ error: 'Замер изменился или уже принят.' }, 409);
     }
     const row = await stations.findFirst({
-      where: { ...active, ...(cmd.action === 'join' ? { code: cmd.code } : { id: cmd.id }) },
+      where: { ...readable, ...(cmd.action === 'join' ? { code: cmd.code } : { id: cmd.id }) },
       select: { id: true, cycle: true, claimed: true, grams: true, validUntil: true, expiresAt: true },
     });
     if (!row) return missing();

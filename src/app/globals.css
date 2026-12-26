@@ -257,3 +257,9 @@
     padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
   }
 }
+
+@media (max-width: 767px) {
+  /* Keep the active field clear of the mobile navigation and avoid iOS focus zoom. */
+  html { scroll-padding-block: calc(4rem + env(safe-area-inset-top)) calc(5rem + env(safe-area-inset-bottom)); }
+  body input:not([type="checkbox"]):not([type="radio"]), body textarea, body select { font-size: 16px; }
+}

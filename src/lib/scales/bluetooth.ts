@@ -1,13 +1,15 @@
-import { createWeighing, decodeRenpho, type Reading } from './renpho';
+import { createWeighing, decodeRenpho } from './renpho';
 
-type Callbacks = {
-  connected: () => void;
-  reading: (value: Reading | null, message?: string) => void;
-  closed: (message: string) => void;
+import type { ScaleEvents, ScaleTransport } from './transport';
+
+/*
+ Read only. The scale advertises its name, but may omit the service UUID. */
+export const webBluetooth: ScaleTransport = {
+  available: () => window.isSecureContext && !!navigator.bluetooth?.requestDevice,
+  connect: connectRenpho,
 };
 
-// Read only. The scale advertises its name, but may omit the service UUID.
-export async function connectRenpho(signal: AbortSignal, callbacks: Callbacks) {
+async function connectRenpho(signal: AbortSignal, callbacks: ScaleEvents) {
   let device: BluetoothDevice | undefined;
   let output: BluetoothRemoteGATTCharacteristic | undefined;
   const weigh = createWeighing();

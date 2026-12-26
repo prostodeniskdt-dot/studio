@@ -1,13 +1,21 @@
 'use client';
 
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { connectRenpho } from '@/lib/scales/bluetooth';
+import { webBluetooth } from '@/lib/scales/bluetooth';
 import { publisher, relay, stopSharing, type Snapshot, type Station } from '@/lib/scales/relay';
+import { canMutateWorkspace, useAuthSession } from './auth-context';
+import type { ScaleTransport } from '@/lib/scales/transport';
 import type { Reading } from '@/lib/scales/renpho';
 
 type Mode = 'off' | 'connecting' | 'direct' | 'remote';
 
-function useScaleConnection() {
+function useScaleConnection(transport: ScaleTransport) {
+  const { user } = useAuthSession();
+  const canRelay = !!user && canMutateWorkspace(user);
+  const [available, setAvailable] = useState<Station[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [accountStation, setAccountStation] = useState<string | null>(null);
+  const autoJoin = useRef(true);
   const [supported, setSupported] = useState(false);
   const [mode, setMode] = useState<Mode>('off');
   const [message, setMessage] = useState('');
@@ -31,7 +39,10 @@ function useScaleConnection() {
     locked.current = false;
   }
 
-  function disconnect(reason = '') {
+  function disconnect(reason = '', manual = false) {
+    if (manual) autoJoin.current = false;
+    setAccountStation(null);
+    setAvailable([]);
     close();
     setBusy(false);
     setSharing(null);
@@ -42,14 +53,14 @@ function useScaleConnection() {
   }
 
   useEffect(() => {
-    setSupported(window.isSecureContext && !!navigator.bluetooth?.requestDevice);
+    setSupported(transport.available());
     const leave = () => disconnect();
     window.addEventListener('pagehide', leave);
     return () => {
       window.removeEventListener('pagehide', leave);
       close();
     };
-  }, []);
+  }, [transport]);
 
   useEffect(() => {
     if (!reading) return;
@@ -63,7 +74,7 @@ function useScaleConnection() {
   }, [reading]);
 
   // A phone can act as the transmitter. Ask for a screen wake lock only
-  // while explicitly sharing, and release it as soon as the user stops.
+  // while sharing, and release it as soon as the user stops.
   useEffect(() => {
     if (!sharing || !navigator.wakeLock) return;
     let active = true;
@@ -95,9 +106,15 @@ function useScaleConnection() {
   }
 
   function connect() {
+    // A lost direct connection must not silently switch to another scale in the bar.
+    autoJoin.current = false;
     const signal = begin();
-    void connectRenpho(signal, {
-      connected: () => setMode('direct'),
+    void transport.connect(signal, {
+      connected: () => {
+        if (signal.aborted) return;
+        setMode('direct');
+        if (canRelay) void share(-1);
+      },
       closed: disconnect,
       reading: (value, hint) => {
         latest.current = value;
@@ -118,31 +135,50 @@ function useScaleConnection() {
     setSharing(null);
   }
 
-  async function share() {
+  async function share(previouslyUsed: number) {
     const signal = session.current?.signal;
-    if (!signal || mode !== 'direct' || busy) return;
+    if (!signal || signal.aborted || busy) return;
     if (sender.current) return stopSender();
     setBusy(true);
     setMessage('');
     try {
-      const station = await relay<Station>({ action: 'share' });
+      const station = await relay<Station>({ action: 'share', personal: true });
       if (signal.aborted) return stopSharing(station.id);
       setSharing(station);
-      sender.current = publisher(station.id, claimed, () => {
+      sender.current = publisher(station.id, previouslyUsed, cycle => setClaimed(prev => Math.max(prev, cycle)), () => {
         stopSender();
-        setMessage('Передача прервана. Проверьте сеть и создайте новый код.');
+        setMessage('Передача прервана. Весы работают только здесь.');
       });
       sender.current.update(latest.current);
     } catch {
-      if (!signal.aborted) setMessage('Не удалось создать код. Проверьте сеть и права в баре.');
+      if (!signal.aborted) setMessage('Нет связи с другими устройствами. Весы работают только здесь.');
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   }
 
-  function join(code: string) {
+  async function invite() {
+    if (!sharing || busy) return;
+    const signal = session.current?.signal;
+    setBusy(true);
+    try {
+      const updated = await relay<Station>({ action: 'invite', id: sharing.id });
+      if (!signal?.aborted && sender.current) setSharing(updated);
+    } catch {
+      if (!signal?.aborted) setMessage('Не удалось получить код для сотрудника.');
+    } finally {
+      if (!signal?.aborted) setBusy(false);
+    }
+  }
+
+  const join = React.useCallback((source: { code: string } | { id: string }) => {
     const signal = begin();
+    if ('id' in source) {
+      remote.current = source.id;
+      setAccountStation(source.id);
+    }
     let timer: ReturnType<typeof setTimeout>;
+    let retries = 0;
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     const poll = async () => {
       if (signal.aborted) return;
@@ -156,8 +192,9 @@ function useScaleConnection() {
       try {
         const row = await relay<Snapshot>(remote.current
           ? { action: 'read', id: remote.current }
-          : { action: 'join', code });
+          : { action: 'join', ...source });
         if (signal.aborted) return;
+        retries = 0;
         remote.current = row.id;
         setMode('remote');
         if (!locked.current) {
@@ -170,24 +207,68 @@ function useScaleConnection() {
         }
         timer = setTimeout(poll, 1000);
       } catch {
-        if (!signal.aborted) disconnect('Нет связи с весами. Проверьте код, бар и доступ к сети.');
+        if (signal.aborted) return;
+        latest.current = null;
+        setReading(null);
+        if (remote.current && retries++ < 2) {
+          timer = setTimeout(poll, 1200);
+          return;
+        }
+        // Never silently switch to a different scale if the selected one disappears.
+        if (remote.current) autoJoin.current = false;
+        disconnect('Нет связи с весами. Проверьте подключение и повторите попытку.');
       }
     };
     void poll();
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!canRelay || mode !== 'off') return;
+    let cancelled = false;
+    let checking = false;
+    async function discover() {
+      if (checking || document.hidden || session.current || !navigator.onLine) return;
+      checking = true;
+      try {
+        const { stations } = await relay<{ stations: Station[] }>({ action: 'discover' });
+        if (cancelled || document.hidden || session.current) return;
+        if (stations.length > 1) autoJoin.current = false;
+        if (autoJoin.current && stations.length === 1) join({ id: stations[0].id });
+        else setAvailable(stations);
+      } catch {
+        if (!cancelled) setAvailable([]);
+      } finally {
+        checking = false;
+      }
+    }
+    void discover();
+    const timer = setInterval(discover, scanning ? 3000 : 20000);
+    window.addEventListener('online', discover);
+    document.addEventListener('visibilitychange', discover);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('online', discover);
+      document.removeEventListener('visibilitychange', discover);
+    };
+  }, [mode, scanning, canRelay, join]);
 
   // Confirm exactly the reading the user saw, never a later measurement.
   async function take(value: Reading) {
     const signal = session.current?.signal;
     const current = latest.current;
-    if (!signal || locked.current || sender.current || busy || !current?.stable ||
+    if (!signal || locked.current || busy || !current?.stable ||
         current.grams !== value.grams || current.cycle !== value.cycle ||
         current.cycle <= claimed || current.grams <= 0 || current.until <= Date.now()) return false;
     locked.current = true;
     setBusy(true);
     try {
-      if (remote.current) {
-        await relay({ action: 'take', id: remote.current, cycle: value.cycle, grams: value.grams });
+      const id = remote.current ?? sharing?.id;
+      if (id) {
+        // The sender also uses the server claim so a phone and PC cannot both take a bottle.
+        if (sender.current && !await sender.current.flush()) return false;
+        if (signal.aborted) return false;
+        await relay({ action: 'take', id, cycle: value.cycle, grams: value.grams });
       }
       if (signal.aborted) return false;
       setClaimed(value.cycle);
@@ -205,15 +286,18 @@ function useScaleConnection() {
   }
 
   const used = !!reading?.stable && reading.grams > 0 && reading.cycle <= claimed;
-  const ready = !used && !busy && !sharing && reading?.stable && reading.grams > 0 &&
+  const ready = !used && !busy && reading?.stable && reading.grams > 0 &&
     reading.until > Date.now() ? reading : null;
-  return { mode, supported, busy, reading, sharing, message, used, ready, connect, disconnect, share, join, take };
+  return { mode, supported, busy, reading, sharing, message, used, ready, connect, disconnect: () => disconnect('', true),
+    share: () => share(claimed), invite, join, take, available, accountStation, setScanning };
 }
 
 const ScaleContext = React.createContext<ReturnType<typeof useScaleConnection> | null>(null);
 
-export function ScaleProvider({ children }: { children: React.ReactNode }) {
-  const value = useScaleConnection();
+export function ScaleProvider({ children, transport = webBluetooth }: {
+  children: React.ReactNode; transport?: ScaleTransport;
+}) {
+  const value = useScaleConnection(transport);
   return <ScaleContext.Provider value={value}>{children}</ScaleContext.Provider>;
 }
 

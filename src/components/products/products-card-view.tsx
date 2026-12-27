@@ -1,5 +1,7 @@
 'use client';
 
+import { archiveCard } from '@/lib/catalog/archive';
+import { useAuthSession } from '@/contexts/auth-context';
 import * as React from 'react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -19,7 +21,6 @@ interface ProductsCardViewProps {
   products: Product[];
   onEdit: (product: Product) => void;
   onArchive: (product: Product) => void;
-  onDelete: (product: Product) => void;
   onSendToLibrary?: (product: Product) => void;
   onAdd: () => void;
   isArchiving?: string | null;
@@ -37,7 +38,6 @@ export function ProductsCardView({
   products,
   onEdit,
   onArchive,
-  onDelete,
   onSendToLibrary,
   onAdd,
   isArchiving = null,
@@ -50,6 +50,7 @@ export function ProductsCardView({
   showArchived = false,
   onShowArchivedChange,
 }: ProductsCardViewProps) {
+  const { user } = useAuthSession();
   const isMobile = useIsMobile();
   const [isFiltersOpen, setIsFiltersOpen] = React.useState(false);
 
@@ -82,7 +83,8 @@ export function ProductsCardView({
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter(p => {
         const displayName = buildProductDisplayName(p.name, p.bottleVolumeMl).toLowerCase();
-        return displayName.includes(query) || p.name.toLowerCase().includes(query);
+        return [displayName,p.name,p.barcode,p.externalCode,archiveCard(p.name)?.english]
+          .some(v=>v?.toLowerCase().includes(query));
       });
     }
 
@@ -135,7 +137,7 @@ export function ProductsCardView({
               placeholder="Поиск продуктов..."
             />
           </div>
-          <Button onClick={onAdd} className="h-11 flex-shrink-0">
+          <Button disabled={user?.barAccess==='viewer'} onClick={onAdd} className="h-11 flex-shrink-0">
             <PlusCircle className="mr-2 h-4 w-4" />
             Добавить
           </Button>
@@ -342,7 +344,6 @@ export function ProductsCardView({
                     product={product}
                     onEdit={onEdit}
                     onArchive={onArchive}
-                    onDelete={onDelete}
                     onSendToLibrary={onSendToLibrary}
                     isArchiving={isArchiving === product.id}
                     compact

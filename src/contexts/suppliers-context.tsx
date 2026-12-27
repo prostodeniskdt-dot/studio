@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { useAuthSession } from '@/contexts/auth-context';
 import type { Supplier } from '@/lib/types';
@@ -61,7 +62,7 @@ export function SuppliersProvider({ children, barId }: { children: React.ReactNo
       setIsLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/suppliers', {
+        const res = await workspaceFetch('/api/suppliers', {
           cache: 'no-store',
         });
         const json = await res.json();

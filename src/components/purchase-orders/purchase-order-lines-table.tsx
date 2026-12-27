@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import type { PurchaseOrderLine, Product } from '@/lib/types';
 import {
@@ -69,7 +70,7 @@ export function PurchaseOrderLinesTable({ lines, products, barId, orderId, isEdi
     setIsSaving(true);
     (async () => {
       try {
-        const res = await fetch(`/api/purchase-orders/${orderId}`, {
+        const res = await workspaceFetch(`/api/purchase-orders/${orderId}`, {
           method: 'PATCH',
           headers: {
             'content-type': 'application/json',
@@ -153,7 +154,7 @@ export function PurchaseOrderLinesTable({ lines, products, barId, orderId, isEdi
     setIsProcessing(true);
     (async () => {
       try {
-        const res = await fetch(`/api/purchase-orders/${orderId}`, {
+        const res = await workspaceFetch(`/api/purchase-orders/${orderId}`, {
           method: 'PATCH',
           headers: {
             'content-type': 'application/json',
@@ -179,7 +180,7 @@ export function PurchaseOrderLinesTable({ lines, products, barId, orderId, isEdi
     setIsAdding(false);
     (async () => {
       try {
-        const res = await fetch(`/api/purchase-orders/${orderId}`, {
+        const res = await workspaceFetch(`/api/purchase-orders/${orderId}`, {
           method: 'PATCH',
           headers: {
             'content-type': 'application/json',

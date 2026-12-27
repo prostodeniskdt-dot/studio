@@ -1,4 +1,5 @@
 'use client';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import { buildSessionExportAoa, downloadSessionExport, DEFAULT_EXPORT_PREF } from '@/lib/session-export/mirror-format';
 
 import Link from "next/link";
@@ -107,7 +108,7 @@ export function SessionsList({ sessions, barId }: SessionsListProps) {
 
     try {
         setDeleteProgress(25);
-        const res = await fetch(`/api/sessions/${idToDelete}`, {
+        const res = await workspaceFetch(`/api/sessions/${idToDelete}`, {
           method: 'DELETE',
         });
         const json = await res.json();
@@ -143,7 +144,7 @@ export function SessionsList({ sessions, barId }: SessionsListProps) {
     setIsExporting(session.id);
 
     try {
-      const res = await fetch(`/api/sessions/${session.id}`, {
+      const res = await workspaceFetch(`/api/sessions/${session.id}`, {
         cache: 'no-store',
       });
       const json = await res.json();

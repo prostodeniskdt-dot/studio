@@ -31,13 +31,17 @@ export function rowFingerprintKey(row: {
  */
 export function parseVolumeMlFromText(text: string): number | undefined {
   const t = normalizeForMatch(text).replace(/\s+/g, ' ');
-  const mlMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:мл|ml)(?![\p{L}\p{N}])/iu);
-  if (mlMatch) return Math.round(Number(mlMatch[1]));
-  const lMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:л|l)(?![\p{L}\p{N}])/iu);
-  if (lMatch) return Math.round(Number(lMatch[1]) * 1000);
-  const shorthand = t.match(/(?:^|\s)(0[.]\d{1,3})$/);
-  if (shorthand) return Math.round(Number(shorthand[1]) * 1000);
-  return undefined;
+  // Prefer the last package size. A preceding «12л» can mean 12 years.
+  const last = t.match(/(?:^|\s)(0[.]\d{1,3})$/);
+  if (last) return Math.round(Number(last[1]) * 1000) || undefined;
+  const matches = t.matchAll(/(?:^|\s)(\d+(?:\.\d+)?)\s*(мл|ml|л|l|cl)(?![\p{L}\p{N}])/giu);
+  let result: number | undefined;
+  for (const [, number, unit] of matches) {
+    if (unit === 'л' && Number(number) >= 5 && /виски|whiske?y|скотч|коньяк/u.test(t)) continue;
+    const ml = Math.round(Number(number) * (unit === 'cl' ? 10 : unit.length === 1 ? 1000 : 1));
+    if (ml > 0) result = ml;
+  }
+  return result;
 }
 
 export function levenshtein(a: string, b: string): number {

@@ -374,3 +374,17 @@ model ScaleStation {
   @@unique([barId, code])
   @@index([expiresAt])
 }
+
+// Append-only snapshots survive archival. No cascade back to business records.
+model CatalogEvent {
+  id        String   @id @default(cuid())
+  productId String
+  barId     String?
+  actorId   String
+  kind      String
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([productId, createdAt])
+  @@index([kind, createdAt])
+}

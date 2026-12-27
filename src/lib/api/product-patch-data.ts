@@ -1,20 +1,18 @@
-/** Поля продукта, которые не должны попадать напрямую в `data` Prisma `product.update`. */
-export const PRODUCT_PATCH_FORBIDDEN_KEYS = new Set([
-  'premixIngredients',
-  'purchaseOrderLines',
-  'inventoryLines',
-  'bar',
-  'defaultSupplier',
-  'usedAsIngredientIn',
-  'createdAt',
-  'updatedAt',
-]);
+import { z } from 'zod';
+import { productCategorySchema, premixIngredientSchema } from '@/lib/schemas/product.schema';
 
-/** Убираем связи/служебные ключи перед `product.update`; `premixIngredients` обрабатываются отдельно. */
-export function prismaProductPatchData(productPatch: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...productPatch };
-  for (const k of PRODUCT_PATCH_FORBIDDEN_KEYS) {
-    delete out[k];
-  }
-  return out;
-}
+const amount = z.number().finite().nonnegative().nullish();
+const text = z.string().trim().nullish();
+// Tenant, author, timestamps and relations are never taken from an update.
+export const productFields = z.object({
+  name: z.string().trim().min(1), category: productCategorySchema,
+  subCategory: text, imageUrl: text, barcode: text, externalCode: text,
+  costPerBottle: amount, sellingPricePerPortion: amount, portionVolumeMl: amount,
+  bottleVolumeMl: z.number().finite().positive(), fullBottleWeightG: amount, emptyBottleWeightG: amount,
+  reorderPointMl: amount, reorderQuantity: amount, defaultSupplierId: text,
+  isActive: z.boolean().optional(), usesVolumeCalculator: z.boolean().optional(),
+  costCalculationMode: z.enum(['auto','manual']).nullish(),
+  premixIngredients: z.array(premixIngredientSchema).optional(),
+});
+export const patchFields = productFields.partial();
+export type CatalogFields = z.infer<typeof productFields>;

@@ -18,13 +18,13 @@ export async function register() {
   );
   // Static, version-controlled DO block. No request or environment data in the SQL.
   await prisma.$executeRawUnsafe(sql);
-  try {
-    const station = await readFile(
-      join(process.cwd(), 'prisma/migrations/20261226203000_scale_station/migration.sql'), 'utf8'
-    );
-    await prisma.$executeRawUnsafe(station);
-  } catch {
-    // Lack of CREATE privilege must not prevent login or direct Bluetooth use.
-    console.error('Scale relay unavailable. Apply migration 20261226203000_scale_station.');
+  for (const migration of ['20261226203000_scale_station', '20261226220000_catalog_events']) {
+    try {
+      const script = await readFile(join(process.cwd(), 'prisma/migrations', migration, 'migration.sql'), 'utf8');
+      await prisma.$executeRawUnsafe(script);
+    } catch {
+      // Keep login, reads and inventory available even if CREATE is restricted.
+      console.error('Apply the following migration as database owner', migration);
+    }
   }
 }

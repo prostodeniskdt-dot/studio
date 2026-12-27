@@ -6,7 +6,7 @@ import { getOwnedBarIdOrThrow } from '@/lib/bar-access';
 export async function DELETE(req: Request, ctx: { params: Promise<{ userId: string }> }) {
   try {
     const uid = await requireUserId(req);
-    const barId = await getOwnedBarIdOrThrow(uid);
+    const barId = await getOwnedBarIdOrThrow(uid, req);
     const { userId: memberUserId } = await ctx.params;
 
     const deleted = await prisma.barMember.deleteMany({

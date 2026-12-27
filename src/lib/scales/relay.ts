@@ -1,3 +1,4 @@
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import type { Reading } from './renpho';
 
 export type Station = { id: string; code?: string };
@@ -7,7 +8,7 @@ export async function relay<T>(body: object): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3500);
   try {
-    const response = await fetch('/api/scales', {
+    const response = await workspaceFetch('/api/scales', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       cache: 'no-store', body: JSON.stringify(body), signal: controller.signal,
     });
@@ -20,7 +21,7 @@ export async function relay<T>(body: object): Promise<T> {
 }
 
 export function stopSharing(id: string) {
-  void fetch('/api/scales', {
+  void workspaceFetch('/api/scales', {
     method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'stop', id }),
   }).catch(() => {}); // The lease also expires if the tab or network disappears.

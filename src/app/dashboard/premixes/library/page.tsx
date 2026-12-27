@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { PremixesLibraryView } from '@/components/premixes/premixes-library-view';
 import { useProducts } from '@/contexts/products-context';
@@ -56,7 +57,7 @@ export default function PremixesLibraryPage() {
                 defaultSupplierId: _supplier,
                 ...rest
             } = premix as any;
-            const res = await fetch('/api/products', {
+            const res = await workspaceFetch('/api/products', {
                 method: 'POST',
                 headers: {
                     'content-type': 'application/json',

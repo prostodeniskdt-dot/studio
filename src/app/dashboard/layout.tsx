@@ -1,4 +1,5 @@
 'use client';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import {
   SidebarProvider,
   Sidebar,
@@ -7,6 +8,7 @@ import {
 import { InstallApp } from '@/components/install-app';
 import { MobileNav } from '@/components/mobile-nav';
 import { AppLogo } from '@/components/app-logo';
+import { BarSwitcher } from '@/components/bar-switcher';
 import { UserNav } from "@/components/user-nav";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ClientOnly } from "@/components/client-only";
@@ -39,7 +41,7 @@ export default function DashboardLayout({
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
 
   async function loadProfile() {
-    const res = await fetch('/api/me', {
+    const res = await workspaceFetch('/api/me', {
       cache: 'no-store',
     });
     const json = await res.json();
@@ -122,7 +124,7 @@ export default function DashboardLayout({
 
   return (
     <ErrorBoundary>
-      <ProductsProvider>
+      <ProductsProvider key={barId}>
         <SessionsProvider barId={barId}>
           <SuppliersProvider barId={barId}>
             <ScaleProvider key={JSON.stringify([barId, user?.id])}>
@@ -134,7 +136,8 @@ export default function DashboardLayout({
                 <SidebarInset className="flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
                   <ClientOnly>
                     <header className="sticky top-0 z-10 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-3 border-b pt-[env(safe-area-inset-top)] bg-background/80 backdrop-blur-sm px-4 sm:px-6">
-                      <AppLogo className="md:hidden" />
+                      {(user?.bars?.length ?? 0) < 2 && <AppLogo className="md:hidden" />}
+                      <BarSwitcher/>
                       <div className="flex-1" />
                       <InstallApp compact />
                       <div className="hidden md:block"><ScaleButton /></div>

@@ -1,5 +1,8 @@
 'use client';
 
+import { archiveCard } from '@/lib/catalog/archive';
+import { mayBeEstimate } from '@/lib/catalog/suggestions';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -63,7 +66,10 @@ export default function UnifiedCalculatorPage() {
     return uniqueProducts.filter(p => {
       const categoryMatch = !selectedCategory || p.category === selectedCategory;
       const subCategoryMatch = !selectedSubCategory || p.subCategory === selectedSubCategory;
-      const searchMatch = !searchTerm || buildProductDisplayName(p.name, p.bottleVolumeMl).toLowerCase().includes(searchTerm.toLowerCase());
+      if (p.isActive === false) return false;
+      const searchMatch = !searchTerm || [p.name, buildProductDisplayName(p.name, p.bottleVolumeMl),
+        p.barcode, p.externalCode, archiveCard(p.name)?.english]
+        .some(value => value?.toLowerCase().includes(searchTerm.trim().toLowerCase()));
       return categoryMatch && subCategoryMatch && searchMatch;
     });
   }, [products, selectedCategory, selectedSubCategory, searchTerm]);
@@ -72,12 +78,23 @@ export default function UnifiedCalculatorPage() {
     if (filteredProducts.length === 0) return [];
     const groups: Record<string, { value: string; label: string }[]> = {};
     
-    filteredProducts.forEach(p => {
+    const names = filteredProducts.map(p => buildProductDisplayName(p.name, p.bottleVolumeMl));
+    const unique = new Set<string>();
+    const repeated = new Set<string>();
+    for (const name of names) {
+      if (unique.has(name)) repeated.add(name);
+      unique.add(name);
+    }
+    filteredProducts.forEach((p, index) => {
       const category = translateCategory(p.category);
       if (!groups[category]) {
         groups[category] = [];
       }
-      groups[category].push({ value: p.id, label: buildProductDisplayName(p.name, p.bottleVolumeMl) });
+      const label = repeated.has(names[index]) ? [
+        names[index], p.barId ? 'Мой бар' : 'Библиотека',
+        p.emptyBottleWeightG && 'тара ' + p.emptyBottleWeightG + ' г', p.barcode || p.externalCode,
+      ].filter(Boolean).join(' · ') : names[index];
+      groups[category].push({ value: p.id, label });
     });
 
     return Object.entries(groups)
@@ -187,7 +204,7 @@ export default function UnifiedCalculatorPage() {
     setIsSending(true);
     
     try {
-        const sessionsRes = await fetch('/api/sessions', {
+        const sessionsRes = await workspaceFetch('/api/sessions', {
           cache: 'no-store',
         });
         const sessionsJson = await sessionsRes.json();
@@ -208,7 +225,7 @@ export default function UnifiedCalculatorPage() {
         const ingredients = isPremix && shouldExpandPremix && selectedProduct.premixIngredients?.length
           ? expandPremixToIngredients(selectedProduct, volume)
           : [{ productId: selectedProduct.id, volumeMl: volume }];
-        const response = await fetch('/api/sessions/' + activeSession.id, { cache: 'no-store' });
+        const response = await workspaceFetch('/api/sessions/' + activeSession.id, { cache: 'no-store' });
         const detail = await response.json();
         if (!response.ok || !detail.ok) throw new Error('Не удалось получить остатки');
         const lines: InventoryLine[] = detail.lines;
@@ -309,6 +326,12 @@ export default function UnifiedCalculatorPage() {
               <CardDescription>Введите замеры для расчета объема жидкости</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
+              {selectedProduct && !isPremix && (
+                archiveCard(selectedProduct.name)?.warning ?
+                  <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950">Сверьте версию бутылки. {archiveCard(selectedProduct.name)?.warning}</p> :
+                mayBeEstimate(selectedProduct) ?
+                  <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950">В карточке может быть расчётный вес. Для точного остатка сверьте массу полной бутылки на весах.</p> : null
+              )}
               {/* Расчет по весу */}
               <div className="space-y-4 p-4 rounded-lg border border-border bg-card/50">
                 <div className="flex items-center gap-2">

@@ -1,7 +1,8 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
-import { PlusCircle, Search, Edit2, Trash2, Archive, ArchiveRestore, FlaskConical, Package, Upload } from 'lucide-react';
+import { PlusCircle, Search, Edit2, Archive, ArchiveRestore, FlaskConical, Package, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Button } from '@/components/ui/button';
@@ -16,16 +17,6 @@ import {
   DialogTitle,
   DialogTrigger 
 } from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import type { Product } from '@/lib/types';
 import { buildProductDisplayName, cn } from '@/lib/utils';
 import { isProductCardComplete } from '@/lib/inventory-import/completeness';
@@ -44,13 +35,11 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
   const [searchQuery, setSearchQuery] = React.useState('');
   const [editingPremix, setEditingPremix] = React.useState<Product | undefined>(undefined);
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
-  const [premixToDelete, setPremixToDelete] = React.useState<Product | null>(null);
-  const [isDeleting, setIsDeleting] = React.useState(false);
   const [isArchiving, setIsArchiving] = React.useState<string | null>(null);
 
   const { user } = useAuthSession();
   const { toast } = useToast();
-  const { products: allProducts } = useProducts();
+  const { products: allProducts, upsertProduct } = useProducts();
 
   // Создаем Map для быстрого поиска продуктов по ID
   const productsMap = React.useMemo(() => {
@@ -94,45 +83,19 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
     const updateData = { isActive: !premix.isActive };
     
     try {
-      const res = await fetch(`/api/products/${premix.id}`, {
+      const res = await workspaceFetch(`/api/products/${premix.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ product: updateData }),
+        body: JSON.stringify({ product: updateData, expectedUpdatedAt: premix.updatedAt }),
       });
       const json = await res.json();
       if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
+      if (json.product) upsertProduct(json.product);
       toast({ title: "Статус премикса изменен." });
     } catch (serverError) {
       toast({ variant: 'destructive', title: 'Ошибка', description: 'Не удалось изменить статус.' });
     } finally {
       setIsArchiving(null);
-    }
-  };
-
-  const handleDeletePremix = (premix: Product) => {
-    setPremixToDelete(premix);
-  };
-
-  const confirmDelete = async () => {
-    if (!premixToDelete || !user) return;
-
-    setIsDeleting(true);
-    
-    try {
-      const res = await fetch(`/api/products/${premixToDelete.id}`, {
-        method: 'DELETE',
-      });
-      const json = await res.json();
-      if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
-      toast({ 
-        title: "Премикс удален", 
-        description: `Премикс "${buildProductDisplayName(premixToDelete.name, premixToDelete.bottleVolumeMl)}" был безвозвратно удален.` 
-      });
-      setPremixToDelete(null);
-    } catch (serverError) {
-      toast({ variant: 'destructive', title: 'Ошибка', description: 'Не удалось удалить премикс.' });
-    } finally {
-      setIsDeleting(false);
     }
   };
 
@@ -288,8 +251,8 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
                     </div>
                   </div>
                 </CardContent>
-                <CardFooter className="flex gap-2 pt-4 border-t">
-                  <Button
+                {user?.barAccess!=='viewer' && <CardFooter className="flex gap-2 pt-4 border-t">
+                  {user?.barAccess==='owner' && <Button
                     variant="outline"
                     size="sm"
                     onClick={() => handleOpenDialog(premix)}
@@ -297,7 +260,7 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
                   >
                     <Edit2 className="mr-2 h-4 w-4" />
                     Редактировать
-                  </Button>
+                  </Button>}
                   {onSendToLibrary && premix.barId && premix.isInLibrary !== true && (
                     <Button
                       variant="outline"
@@ -309,7 +272,7 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
                       <Upload className="h-4 w-4" />
                     </Button>
                   )}
-                  <Button
+                  {user?.barAccess==='owner' && <Button
                     variant="outline"
                     size="sm"
                     onClick={() => handleArchiveAction(premix)}
@@ -323,16 +286,8 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
                     ) : (
                       <ArchiveRestore className="h-4 w-4" />
                     )}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleDeletePremix(premix)}
-                    className="text-destructive hover:text-destructive px-3"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </CardFooter>
+                  </Button>}
+                </CardFooter>}
               </Card>
             );
             })}
@@ -346,32 +301,6 @@ export function PremixesCardView({ premixes, onSendToLibrary }: PremixesCardView
           </div>
         )}
       </div>
-
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={!!premixToDelete} onOpenChange={(open) => !open && setPremixToDelete(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Вы уверены?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Вы собираетесь безвозвратно удалить премикс{' '}
-              <span className="font-semibold">
-                "{premixToDelete ? buildProductDisplayName(premixToDelete.name, premixToDelete.bottleVolumeMl) : ''}"
-              </span>. Это действие нельзя отменить.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction 
-              onClick={confirmDelete} 
-              disabled={isDeleting} 
-              className="bg-destructive hover:bg-destructive/90"
-            >
-              {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
-              {isDeleting ? "Удаление..." : "Удалить"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

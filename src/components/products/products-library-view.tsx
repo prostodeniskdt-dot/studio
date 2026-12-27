@@ -1,5 +1,7 @@
 'use client';
 
+import { useAuthSession } from '@/contexts/auth-context';
+import { archiveCard } from '@/lib/catalog/archive';
 import * as React from 'react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -17,7 +19,6 @@ interface ProductsLibraryViewProps {
   onAddToMyProducts: (product: Product) => void;
   onEdit?: (product: Product) => void;
   onArchive?: (product: Product) => void;
-  onDelete?: (product: Product) => void;
   isAdding?: string | null;
   isArchiving?: string | null;
   searchQuery?: string;
@@ -33,7 +34,6 @@ export function ProductsLibraryView({
   onAddToMyProducts,
   onEdit,
   onArchive,
-  onDelete,
   isAdding = null,
   isArchiving = null,
   searchQuery = '',
@@ -44,6 +44,7 @@ export function ProductsLibraryView({
   onSubCategoryChange,
 }: ProductsLibraryViewProps) {
   // Дедупликация продуктов
+  const {user} = useAuthSession();
   const uniqueProducts = React.useMemo(() => {
     return dedupeProductsByName(products);
   }, [products]);
@@ -67,7 +68,8 @@ export function ProductsLibraryView({
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter(p => {
         const displayName = buildProductDisplayName(p.name, p.bottleVolumeMl).toLowerCase();
-        return displayName.includes(query) || p.name.toLowerCase().includes(query);
+        return [displayName,p.name,p.barcode,p.externalCode,archiveCard(p.name)?.english]
+          .some(v=>v?.toLowerCase().includes(query));
       });
     }
 
@@ -204,7 +206,6 @@ export function ProductsLibraryView({
                       product={product}
                       onEdit={onEdit ?? (() => {})}
                       onArchive={onArchive ?? (() => {})}
-                      onDelete={onDelete || (() => {})}
                       isArchiving={isArchiving === product.id}
                       compact
                     />
@@ -212,7 +213,7 @@ export function ProductsLibraryView({
                       size="sm"
                       variant="default"
                       onClick={() => onAddToMyProducts(product)}
-                      disabled={isAdding != null}
+                      disabled={isAdding != null || user?.barAccess==='viewer'}
                       className="w-full shadow-md"
                     >
                       <Download className="mr-1.5 h-3.5 w-3.5" />

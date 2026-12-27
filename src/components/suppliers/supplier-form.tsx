@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -63,7 +64,7 @@ export function SupplierForm({ barId, supplier, onFormSubmit }: SupplierFormProp
     (async () => {
       try {
         if (supplier) {
-          const res = await fetch(`/api/suppliers/${supplier.id}`, {
+          const res = await workspaceFetch(`/api/suppliers/${supplier.id}`, {
             method: 'PATCH',
             headers: {
               'content-type': 'application/json',
@@ -74,7 +75,7 @@ export function SupplierForm({ barId, supplier, onFormSubmit }: SupplierFormProp
           if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
           toast({ title: 'Поставщик обновлен' });
         } else {
-          const res = await fetch('/api/suppliers/new', {
+          const res = await workspaceFetch('/api/suppliers/new', {
             method: 'POST',
             headers: {
               'content-type': 'application/json',

@@ -1,3 +1,5 @@
+import { archiveCard } from '../catalog/archive';
+import { parseVolumeMlFromText } from './normalize';
 import * as XLSX from 'xlsx';
 import { parseBlankLines } from './parse-delimited-text';
 import type { BlankParsedRow } from './types';
@@ -13,10 +15,23 @@ function referenceRows(wb: XLSX.WorkBook): BlankParsedRow[] | null {
   for (const row of rows.slice(1)) {
     const name = row[0]?.replace(/©/g, '').replace(/\s+/g, ' ').trim();
     if (!name) continue;
-    if (!row.slice(2, 10).some(v => /[0-9]/.test(v))) { group = name; continue; }
+    const card = archiveCard(name);
+    const namedMl = parseVolumeMlFromText(name);
     const tare = Number(row[7]?.replace(',', '.'));
+    const note = row[8]?.trim().replace(',', '.').match(/^(\d+(?:\.\d+)?)\s*(мл|ml|л|l)?(?=$|\s|[-=(])/iu);
+    const noteMl = note && Number(note[1]) > 0
+      ? Math.round(Number(note[1]) * (note[2]?.length === 2 ? 1 : Number(note[1]) <= 5 ? 1000 : 1)) : undefined;
+    const header = /^(джин|ром|водка|лик[её]ры|виски|пиво|текила|мескаль|прочее)$/iu.test(name);
+    if (!card && !namedMl && !(tare > 0) && (header || !row.slice(2, 10).some(v => /[0-9]/.test(v)))) {
+      group = name;
+      continue;
+    }
+    const volumeConflict = Boolean((namedMl && noteMl && namedMl !== noteMl) ||
+      (card?.warning && !card.ml && !noteMl));
+    const bottleMl = volumeConflict ? undefined : namedMl ?? noteMl ?? card?.ml ?? undefined;
     result.push({ group, name, code: '', barcode: '', unitRaw: 'мл', quantityFact: null,
-      tareG: tare > 0 ? (tare < 5 ? Math.round(tare * 1000) : tare) : undefined });
+      bottleMl, volumeConflict,
+      tareG: !volumeConflict && tare > 0 ? (tare < 5 ? Math.round(tare * 1000) : tare) : undefined });
   }
   return result;
 }

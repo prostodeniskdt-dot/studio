@@ -1,5 +1,5 @@
 import type { BlankParsedRow } from './types';
-import { normalizeForMatch, levenshtein } from './normalize';
+import { normalizeForMatch, parseVolumeMlFromText, levenshtein } from './normalize';
 
 export type ProductMatchCandidate = {
   id: string;
@@ -7,49 +7,46 @@ export type ProductMatchCandidate = {
   barcode: string | null;
   externalCode: string | null;
   isPremix: boolean;
+  bottleVolumeMl?: number;
+  emptyBottleWeightG?: number | null;
+  usesVolumeCalculator?: boolean;
 };
 
-const BARCODE_THRESH = /^\d{8,}$/;
-
-export function findBestProductMatch(
-  row: BlankParsedRow,
-  candidates: ProductMatchCandidate[],
-  wantPremix: boolean
+const code = (v?: string | null) => (v ?? '').replace(/\s/g, '');
+export function findBestProductMatch(row: BlankParsedRow, candidates: ProductMatchCandidate[], wantPremix: boolean,
+  options: { exactOnly?: boolean; usesVolumeCalculator?: boolean } = {}
 ): { productId: string; score: number } | null {
-  const pool = candidates.filter((p) => p.isPremix === wantPremix);
-  if (pool.length === 0) return null;
-
-  const rowBc = (row.barcode ?? '').replace(/\s/g, '');
-  const rowCode = (row.code ?? '').replace(/\s/g, '');
-  const rowName = normalizeForMatch(row.name);
-
-  if (BARCODE_THRESH.test(rowBc)) {
-    const hit = pool.find((p) => (p.barcode ?? '').replace(/\s/g, '') === rowBc);
-    if (hit) return { productId: hit.id, score: 1000 };
-  }
-
-  if (rowCode.length > 0) {
-    const hit = pool.find((p) => (p.externalCode ?? '').replace(/\s/g, '') === rowCode);
-    if (hit) return { productId: hit.id, score: 980 };
-  }
-
+  const bc = code(row.barcode);
+  const external = code(row.code);
+  const name = normalizeForMatch(row.name);
+  const volume = row.volumeConflict ? 0 : row.bottleMl ?? parseVolumeMlFromText(row.name);
   let best: { productId: string; score: number } | null = null;
-  for (const p of pool) {
+  let ambiguous = false;
+  for (const p of candidates) {
+    if (p.isPremix !== wantPremix) continue;
+    if (options.usesVolumeCalculator != null && p.usesVolumeCalculator != null &&
+        options.usesVolumeCalculator !== p.usesVolumeCalculator) continue;
+    const candidateMl = p.bottleVolumeMl ?? parseVolumeMlFromText(p.name);
+    if (volume != null && candidateMl != null && volume !== candidateMl) continue;
+    if (row.tareG && p.emptyBottleWeightG && row.tareG !== p.emptyBottleWeightG) continue;
+    if (bc && code(p.barcode) && bc !== code(p.barcode)) continue;
+    if (external && code(p.externalCode) && external !== code(p.externalCode)) continue;
     const pn = normalizeForMatch(p.name);
-    if (!pn) continue;
-    if (pn === rowName) {
-      const s = 900;
-      if (!best || s > best.score) best = { productId: p.id, score: s };
-      continue;
+    let score = 0;
+    if (/^\d{8,}$/.test(bc) && bc === code(p.barcode)) score = 1000;
+    else if (external && external === code(p.externalCode)) score = 980;
+    else if (pn && pn === name) score = 900;
+    else if (!options.exactOnly && pn && name && String(pn.match(/\d+/g)) === String(name.match(/\d+/g))) {
+      score = 800 - Math.round(300 * levenshtein(pn, name) / Math.max(pn.length, name.length));
     }
-    const maxLen = Math.max(pn.length, rowName.length, 1);
-    const dist = levenshtein(pn, rowName);
-    const ratio = 1 - dist / maxLen;
-    if (ratio < 0.75) continue;
-    const score = 500 + Math.round(ratio * 300);
-    if (!best || score > best.score) best = { productId: p.id, score };
+    if (score < 770) continue;
+    if (!best || score > best.score) {
+      best = { productId: p.id, score };
+      ambiguous = false;
+    } else if (score === best.score && p.id !== best.productId) ambiguous = true;
   }
-
-  if (best && best.score >= 770) return best;
-  return null;
+  if (ambiguous && options.exactOnly) {
+    throw new Error('Несколько карточек для «' + row.name + '». Укажите артикул или штрихкод.');
+  }
+  return ambiguous ? null : best;
 }

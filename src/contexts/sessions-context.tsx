@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { useAuthSession } from '@/contexts/auth-context';
 import type { InventorySession } from '@/lib/types';
@@ -66,7 +67,7 @@ export function SessionsProvider({ children, barId }: { children: React.ReactNod
       setIsLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/sessions', {
+        const res = await workspaceFetch('/api/sessions', {
           cache: 'no-store',
         });
         const json = await res.json();

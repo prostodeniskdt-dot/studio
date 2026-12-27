@@ -1,10 +1,5 @@
-/**
- * В импорте из таблиц часто есть только масса тары и объём.
- * Для расчёта по весу нужны оба веса; оцениваем массу полной бутылки как тара + приблизительная масса жидкостей.
- * Коэффициент ~0,93 г/мл типичен для крепкого алкоголя (водка/виски~40%); при необходимости пользователь уточняет вес в карточке.
- */
-export const APPROX_SPIRIT_LIQUID_MASS_G_PER_ML = 0.93;
-
-export function estimateFullBottleWeightG(bottleVolumeMl: number, emptyBottleWeightG: number): number {
-  return emptyBottleWeightG + bottleVolumeMl * APPROX_SPIRIT_LIQUID_MASS_G_PER_ML;
+// Older seeds used this coefficient for every drink. Only detect potential
+// legacy estimates. Never use it to populate a bottle profile.
+export function resemblesLegacyEstimate(ml: number, tare: number, full: number) {
+  return Math.abs(full - tare - ml * 0.93) < 0.51;
 }

@@ -1,4 +1,5 @@
 'use client';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import { PremixesCardView } from "@/components/premixes/premixes-card-view";
 import { useProducts } from "@/contexts/products-context";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,12 +43,12 @@ export default function PremixesPage() {
         setIsSendingToLibrary(true);
 
         try {
-            const res = await fetch(`/api/products/${premixToSendToLibrary.id}`, {
+            const res = await workspaceFetch(`/api/products/${premixToSendToLibrary.id}`, {
                 method: 'PATCH',
                 headers: {
                     'content-type': 'application/json',
                 },
-                body: JSON.stringify({ sendToLibrary: true }),
+                body: JSON.stringify({ sendToLibrary: true, expectedUpdatedAt: premixToSendToLibrary.updatedAt }),
             });
             const json = await res.json();
             if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
@@ -71,8 +72,8 @@ export default function PremixesPage() {
                 });
             }
             toast({
-                title: 'Премикс отправлен в библиотеку',
-                description: `Премикс "${buildProductDisplayName(premixToSendToLibrary.name, premixToSendToLibrary.bottleVolumeMl)}" теперь доступен всем пользователям.`,
+                title: 'Премикс отправлен на проверку',
+                description: `Премикс "${buildProductDisplayName(premixToSendToLibrary.name, premixToSendToLibrary.bottleVolumeMl)}" останется в вашем баре. После проверки в библиотеке появится копия.`,
             });
             setPremixToSendToLibrary(null);
         } catch {
@@ -143,7 +144,7 @@ export default function PremixesPage() {
                         <AlertDialogTitle>Отправить премикс в библиотеку?</AlertDialogTitle>
                         <AlertDialogDescription>
                             Вы уверены, что хотите отправить премикс "{premixToSendToLibrary ? buildProductDisplayName(premixToSendToLibrary.name, premixToSendToLibrary.bottleVolumeMl) : ''}" в общую библиотеку? 
-                            После этого он станет доступен всем пользователям, но вы больше не сможете его редактировать.
+                            Администратор проверит предложение. Исходная карточка останется в баре. Цены и поставщик не публикуются.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

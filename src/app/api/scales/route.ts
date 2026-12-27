@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       req.headers.get('sec-fetch-site') === 'cross-site') return reply({}, 403);
   try {
     const { userId, sessionId } = await requireSession(req);
-    const { barId, access } = await resolveWorkingBarContext(userId);
+    const { barId, access } = await resolveWorkingBarContext(userId, req);
     if (access === 'viewer') return reply({ error: 'Требуются права сотрудника бара.' }, 403);
     const parsed = command.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return reply({ error: 'Проверьте параметры весов.' }, 400);

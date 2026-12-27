@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -87,7 +88,7 @@ export function PurchaseOrderForm({ barId, order, suppliers, onFormSubmit }: Pur
     (async () => {
       try {
         if (order) {
-          const res = await fetch(`/api/purchase-orders/${order.id}`, {
+          const res = await workspaceFetch(`/api/purchase-orders/${order.id}`, {
             method: 'PATCH',
             headers: {
               'content-type': 'application/json',
@@ -105,7 +106,7 @@ export function PurchaseOrderForm({ barId, order, suppliers, onFormSubmit }: Pur
           toast({ title: 'Заказ обновлен' });
           onFormSubmit();
         } else {
-          const res = await fetch('/api/purchase-orders', {
+          const res = await workspaceFetch('/api/purchase-orders', {
             method: 'POST',
             headers: {
               'content-type': 'application/json',

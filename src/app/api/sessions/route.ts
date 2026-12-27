@@ -6,7 +6,7 @@ import { assertCanWriteBar, resolveWorkingBarContext } from '@/lib/bar-access';
 export async function GET(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     const sessions = await prisma.inventorySession.findMany({
       where: { barId },
       orderBy: { createdAt: 'desc' },
@@ -29,7 +29,7 @@ type CreateBody = {
 export async function POST(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     await assertCanWriteBar(uid, barId);
     const body = await readJson<CreateBody>(req);
     const created = await prisma.inventorySession.create({

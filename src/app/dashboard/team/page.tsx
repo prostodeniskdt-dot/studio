@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { Loader2, UserMinus } from 'lucide-react';
 import { SectionHeader } from '@/components/ui/section-header';
@@ -53,7 +54,7 @@ export default function TeamPage() {
     }
     setLoading(true);
     try {
-      const res = await fetch('/api/bar/members', { cache: 'no-store' });
+      const res = await workspaceFetch('/api/bar/members', { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok || json?.ok === false) {
         throw new Error(json?.error || 'Не удалось загрузить команду');
@@ -80,7 +81,7 @@ export default function TeamPage() {
     if (!email.trim()) return;
     setAdding(true);
     try {
-      const res = await fetch('/api/bar/members', {
+      const res = await workspaceFetch('/api/bar/members', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), role }),
@@ -108,7 +109,7 @@ export default function TeamPage() {
   async function handleRemove(memberUserId: string) {
     setRemovingId(memberUserId);
     try {
-      const res = await fetch(`/api/bar/members/${memberUserId}`, { method: 'DELETE' });
+      const res = await workspaceFetch(`/api/bar/members/${memberUserId}`, { method: 'DELETE' });
       const json = await res.json();
       if (!res.ok || json?.ok === false) {
         throw new Error(json?.error || 'Не удалось удалить');

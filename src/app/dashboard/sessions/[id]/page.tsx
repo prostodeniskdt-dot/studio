@@ -1,12 +1,13 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { useParams, useRouter } from "next/navigation";
 import { InventoryTable } from "@/components/sessions/inventory-table";
 import { Button } from "@/components/ui/button";
 import { FileText, Loader2, Save, MoreVertical, Trash2, Download, Upload, PlusCircle } from "lucide-react";
 import Link from "next/link";
-import { translateStatus, buildProductDisplayName } from "@/lib/utils";
+import { translateStatus, buildProductDisplayName, legacyProductDisplayName } from "@/lib/utils";
 import type { InventorySession, Product, InventoryLine, CalculatedInventoryLine } from '@/lib/types';
 import { useAuthSession, getWorkingBarId, canMutateWorkspace } from '@/contexts/auth-context';
 import { useProducts } from '@/contexts/products-context';
@@ -42,9 +43,6 @@ import { translateCategory } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { calculateLineFields } from '@/lib/calculations';
 import { splitDelimitedQuotedRow, type ParsedSessionFile } from '@/lib/inventory-import/session-file-import';
-import { findBestProductMatch, type ProductMatchCandidate } from '@/lib/inventory-import/match';
-import { resolveImportRowEconomics } from '@/lib/inventory-import/row-handling';
-import { guessCategoryFromText } from '@/lib/inventory-import/category-guess';
 import { SessionHeader } from '@/components/sessions/session-header';
 import { SessionActions } from '@/components/sessions/session-actions';
 import { HelpIcon } from '@/components/ui/help-icon';
@@ -154,7 +152,7 @@ export default function SessionPage() {
       setIsLoadingLines(true);
       setSessionError(null);
       try {
-        const res = await fetch(`/api/sessions/${id}`, {
+        const res = await workspaceFetch(`/api/sessions/${id}`, {
           cache: 'no-store',
         });
         const json = await res.json();
@@ -279,7 +277,7 @@ export default function SessionPage() {
 
     try {
       setDeleteProgress(25);
-      const res = await fetch(`/api/sessions/${id}`, {
+      const res = await workspaceFetch(`/api/sessions/${id}`, {
         method: 'DELETE',
       });
       const json = await res.json();
@@ -322,7 +320,7 @@ export default function SessionPage() {
     }
 
     try {
-      const response = await fetch('/api/purchase-orders', {
+      const response = await workspaceFetch('/api/purchase-orders', {
         method: 'PATCH', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ productId: line.product.id }),
       });
@@ -349,7 +347,7 @@ export default function SessionPage() {
       const product = allProducts?.find(p => p.id === productId);
       if (!product) throw new Error("Продукт не найден");
 
-      const res = await fetch(`/api/sessions/${id}`, {
+      const res = await workspaceFetch(`/api/sessions/${id}`, {
         method: 'PATCH',
         headers: {
           'content-type': 'application/json',
@@ -480,7 +478,7 @@ export default function SessionPage() {
 
       let res: Response;
       try {
-        res = await fetch('/api/inventory/parse-session-import', {
+        res = await workspaceFetch('/api/inventory/parse-session-import', {
           method: 'POST',
           body: fd,
           credentials: 'include',
@@ -552,11 +550,18 @@ export default function SessionPage() {
           const rowData = splitDelimitedQuotedRow(rowStr, delim);
           const productId = rowData[0];
           if (!productId) return;
+          if (csvData.has(productId)) throw new Error('В файле повторяется товар. Проверьте строки перед загрузкой.');
+          const number = (text?: string) => {
+            if (!text?.trim()) return NaN;
+            const value = Number(text.trim().replace(',', '.'));
+            if (!Number.isFinite(value) || value < 0) throw new Error('Проверьте значения в файле');
+            return value;
+          };
           csvData.set(productId, {
-            startStock: parseFloat(rowData[2] ?? ''),
-            purchases: parseFloat(rowData[3] ?? ''),
-            sales: parseFloat(rowData[4] ?? ''),
-            endStock: parseFloat(rowData[5] ?? ''),
+            startStock: number(rowData[2] ?? ''),
+            purchases: number(rowData[3] ?? ''),
+            sales: number(rowData[4] ?? ''),
+            endStock: number(rowData[5] ?? ''),
           });
         });
 
@@ -597,6 +602,7 @@ export default function SessionPage() {
         const updatedLines = [...(localLines || [])];
         let changesMade = false;
         const appDelim = parsed.delimiter;
+        const seen = new Set<string>();
         for (const rowStr of parsed.bodyLines) {
           if (!rowStr.trim()) continue;
           const cells = splitDelimitedQuotedRow(rowStr, appDelim);
@@ -605,14 +611,20 @@ export default function SessionPage() {
           if (!cells[1]?.trim()) continue;
           const endVal = Number(String(cells[1]).replace(/\s/g, '').replace(',', '.'));
           if (!displayName || !Number.isFinite(endVal) || endVal < 0) continue;
-          const idx = updatedLines.findIndex((line) => {
+          const matches = updatedLines.filter((line) => {
             const product = allProducts.find((p) => p.id === line.productId);
             if (!product) return false;
             return (
-              buildProductDisplayName(product.name, product.bottleVolumeMl).trim() === displayName
+              buildProductDisplayName(product.name, product.bottleVolumeMl).trim() === displayName ||
+              legacyProductDisplayName(product.name, product.bottleVolumeMl).trim() === displayName
             );
           });
+          if (matches.length > 1) throw new Error('Несколько товаров с названием «' + displayName + '». Уточните версию бутылки.');
+          const idx = updatedLines.indexOf(matches[0]);
           if (idx >= 0) {
+            const productId = matches[0].productId;
+            if (seen.has(productId)) throw new Error('В файле повторяется «' + displayName + '». Сверьте остатки.');
+            seen.add(productId);
             updatedLines[idx] = { ...updatedLines[idx]!, counted: true, endStock: endVal };
             changesMade = true;
           }
@@ -635,139 +647,10 @@ export default function SessionPage() {
         return;
       }
 
-      const wantPremix =
-        file.name.toLowerCase().includes('заготов') || file.name.toLowerCase().includes('zagotov');
-
-      const toCandidates = (): ProductMatchCandidate[] =>
-        allProducts
-          .filter((p) => {
-            const prem = Boolean(p.isPremix || p.category === 'Premix');
-            return prem === wantPremix;
-          })
-          .map((p) => ({
-            id: p.id,
-            name: p.name,
-            barcode: p.barcode ?? null,
-            externalCode: p.externalCode ?? null,
-            isPremix: Boolean(p.isPremix || p.category === 'Premix'),
-          }));
-
-      const mutableCandidates = toCandidates();
-      let currentLines: InventoryLine[] = [...(localLines || [])];
-      const createdByImport = new Map<string, Product>();
-
-      type LineAdd = { productId: string; stockMode: NonNullable<InventoryLine['stockMode']>; counted: boolean; revision?: number; endStock: number };
-      const addsByProduct = new Map<string, LineAdd>();
-      const upsertByLineId = new Map<
-        string,
-        {
-          id: string;
-          productId: string;
-          stockMode: NonNullable<InventoryLine['stockMode']>; counted: boolean; revision?: number;
-          startStock: number;
-          purchases: number;
-          sales: number;
-          endStock: number;
-          theoreticalEndStock: number;
-          differenceVolume: number;
-          differenceMoney: number;
-          differencePercent: number;
-        }
-      >();
-
-      parsed.rows.forEach(resolveImportRowEconomics);
-      for (const row of parsed.rows) {
-        const econ = resolveImportRowEconomics(row);
-        const match = findBestProductMatch(row, mutableCandidates, wantPremix);
-        let productId = match?.productId;
-
-        if (!productId) {
-          const category = wantPremix ? 'Premix' : guessCategoryFromText(row.group, row.name);
-          const resPost = await fetch('/api/products', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              product: {
-                name: row.name,
-                category,
-                bottleVolumeMl: econ.defaultBottleMl,
-                emptyBottleWeightG: row.tareG,
-                usesVolumeCalculator: econ.usesVolumeCalculator,
-                isPremix: wantPremix,
-                ...(wantPremix ? { costCalculationMode: 'manual' as const } : {}),
-                isInLibrary: false,
-                isActive: true,
-                externalCode: row.code?.trim() || null,
-                barcode: row.barcode?.replace(/\s/g, '') || null,
-              },
-            }),
-          });
-          const j = await resPost.json();
-          if (!resPost.ok || j?.ok === false || !j?.product?.id) {
-            throw new Error(j?.error || 'Не удалось создать продукт при импорте');
-          }
-          const createdProd = j.product as Product;
-          createdByImport.set(createdProd.id, createdProd);
-          productId = createdProd.id;
-          mutableCandidates.push({
-            id: createdProd.id,
-            name: createdProd.name,
-            barcode: createdProd.barcode ?? null,
-            externalCode: createdProd.externalCode ?? null,
-            isPremix: Boolean(createdProd.isPremix || createdProd.category === 'Premix'),
-          });
-        }
-
-        const productForCalc =
-          allProducts.find((p) => p.id === productId) ?? createdByImport.get(productId) ?? null;
-        if (!productForCalc) {
-          throw new Error('Не удалось сопоставить продукт для расчёта строки');
-        }
-
-        const existingLine = currentLines.find((l) => l.productId === productId);
-        if (existingLine) {
-          if (row.quantityFact == null) continue;
-          const calc = calculateLineFields(
-            {
-              ...existingLine,
-              endStock: econ.endStock,
-              stockMode: econ.stockMode,
-            },
-            productForCalc
-          );
-          upsertByLineId.set(existingLine.id, {
-            id: existingLine.id, revision: existingLine.revision, counted: true,
-            productId,
-            stockMode: econ.stockMode,
-            startStock: existingLine.startStock,
-            purchases: existingLine.purchases,
-            sales: existingLine.sales,
-            endStock: econ.endStock,
-            theoreticalEndStock: calc.theoreticalEndStock,
-            differenceVolume: calc.differenceVolume,
-            differenceMoney: calc.differenceMoney,
-            differencePercent: calc.differencePercent,
-          });
-        } else {
-          addsByProduct.set(productId, {
-            counted: row.quantityFact != null,
-            productId,
-            stockMode: econ.stockMode,
-            endStock: econ.endStock,
-          });
-        }
-      }
-
-      const addPayload = [...addsByProduct.values()];
-      const upserts = [...upsertByLineId.values()];
-      if (upserts.length > 0 || addPayload.length > 0) {
-        const jb = await saveInventory(id, {
-          ...(addPayload.length > 0 ? { addProductLines: addPayload } : {}),
-          ...(upserts.length > 0 ? { upsertLines: upserts } : {}),
-        });
-        currentLines = jb.lines ?? currentLines;
-      }
-
+      const { lines: currentLines } = await saveInventory(id, {
+        snapshot: (localLines ?? []).map(({ id, revision }) => ({ id, revision })),
+        inventoryImport: { rows: parsed.rows, isPremix: /заготов|zagotov/i.test(file.name) },
+      });
       setLocalLines(currentLines);
       setLines(currentLines);
       if (barId && typeof window !== 'undefined') {

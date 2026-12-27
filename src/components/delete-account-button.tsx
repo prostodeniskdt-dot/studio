@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,7 +38,7 @@ export function DeleteAccountButton() {
 
     setIsDeleting(true);
     try {
-      const result = await fetch('/api/me', {
+      const result = await workspaceFetch('/api/me', {
         method: 'DELETE', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ confirmation: confirmText }),
       });

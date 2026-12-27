@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import {
   ColumnDef,
@@ -103,7 +104,7 @@ export function ProductsTable({ products }: { products: Product[] }) {
 
     (async () => {
       try {
-        const res = await fetch(`/api/products/${product.id}`, {
+        const res = await workspaceFetch(`/api/products/${product.id}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ product: updateData }),
@@ -136,7 +137,7 @@ export function ProductsTable({ products }: { products: Product[] }) {
     setIsDeleting(true);
 
     try {
-        const res = await fetch(`/api/products/${productToDelete.id}`, {
+        const res = await workspaceFetch(`/api/products/${productToDelete.id}`, {
           method: 'DELETE',
         });
         const json = await res.json();

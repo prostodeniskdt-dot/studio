@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -78,7 +79,7 @@ export function PurchaseOrdersTable({ orders, barId, suppliers }: PurchaseOrders
     if (!orderToDelete || !user) return;
     
     try {
-        const res = await fetch(`/api/purchase-orders/${orderToDelete.id}`, {
+        const res = await workspaceFetch(`/api/purchase-orders/${orderToDelete.id}`, {
           method: 'DELETE',
         });
         const json = await res.json();

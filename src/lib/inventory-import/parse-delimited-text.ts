@@ -231,14 +231,15 @@ function pickCommaQty(parts: string[]): string {
 }
 
 function dedupeParsedRows(rows: BlankParsedRow[]): BlankParsedRow[] {
-  const seen = new Set<string>();
-  const out: BlankParsedRow[] = [];
-  for (const r of rows) {
-    const k = normalizeForMatch(`${r.barcode}|${r.code}|${r.name}`).replace(/\s/g, '');
-    if (!k) continue;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(r);
+  const seen = new Map<string, BlankParsedRow>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.barcode, row.code, row.name].map(normalizeForMatch));
+    const earlier = seen.get(key);
+    if (earlier && (earlier.quantityFact != null || row.quantityFact != null ||
+        earlier.unitRaw !== row.unitRaw || earlier.group !== row.group)) {
+      throw new Error('В бланке повторяется товар «' + row.name + '». Уточните фасовку или артикул.');
+    }
+    if (!earlier) seen.set(key, row);
   }
-  return out;
+  return [...seen.values()];
 }

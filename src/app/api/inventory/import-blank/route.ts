@@ -1,13 +1,11 @@
+import { resolveRows } from '@/lib/inventory-import/apply';
 import { prisma } from '@/lib/db';
 import { BULK_INTERACTIVE_TRANSACTION } from '@/lib/db/transaction-defaults';
 import { requireUserId } from '@/lib/auth-server';
 import { jsonResponse, statusFromApiError } from '@/lib/http';
 import { assertCanWriteBar, resolveWorkingBarContext } from '@/lib/bar-access';
 import { listImportFingerprint } from '@/lib/inventory-import/fingerprint';
-import { findBestProductMatch, type ProductMatchCandidate } from '@/lib/inventory-import/match';
 import { parseInventoryBlankFile, isPremixBlankFilename } from '@/lib/inventory-import/parse-inventory-file';
-import { resolveImportRowEconomics } from '@/lib/inventory-import/row-handling';
-import { guessCategoryFromText } from '@/lib/inventory-import/category-guess';
 
 export const runtime = 'nodejs';
 
@@ -16,7 +14,7 @@ const MAX_BYTES = 22 * 1024 * 1024;
 export async function POST(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     await assertCanWriteBar(uid, barId);
 
     const ct = req.headers.get('content-type') ?? '';
@@ -70,27 +68,6 @@ export async function POST(req: Request) {
 
     const wantPremix = isPremixBlankFilename(filename);
 
-    const matchPoolRaw = await prisma.product.findMany({
-      where: {
-        barId,
-        isInLibrary: false,
-        isPremix: wantPremix,
-      },
-      select: {
-        id: true,
-        name: true,
-        barcode: true,
-        externalCode: true,
-        isPremix: true,
-      },
-    });
-
-    const matchPool: ProductMatchCandidate[] = matchPoolRaw.map((p) => ({
-      ...p,
-      barcode: p.barcode,
-      externalCode: p.externalCode,
-    }));
-
     const result = await prisma.$transaction(async (tx) => {
       const session = await tx.inventorySession.create({
         data: {
@@ -102,66 +79,10 @@ export async function POST(req: Request) {
         },
       });
 
-      let createdProducts = 0;
-
-      for (const row of rows) {
-        const econRow = resolveImportRowEconomics(row);
-        const match = findBestProductMatch(row, matchPool, wantPremix);
-        let productId = match?.productId ?? null;
-
-        if (!productId) {
-          const category = wantPremix ? 'Premix' : guessCategoryFromText(row.group, row.name);
-          const created = await tx.product.create({
-            data: {
-              name: row.name,
-              category: category as any,
-              subCategory: null,
-              bottleVolumeMl: econRow.defaultBottleMl,
-              fullBottleWeightG: null,
-              emptyBottleWeightG: row.tareG ?? null,
-              reorderPointMl: null,
-              reorderQuantity: null,
-              defaultSupplierId: null,
-              isPremix: wantPremix,
-              costCalculationMode: wantPremix ? 'manual' : null,
-              isInLibrary: false,
-              usesVolumeCalculator: econRow.usesVolumeCalculator,
-              createdByUserId: uid,
-              barId,
-              externalCode: row.code?.trim() || null,
-              barcode: row.barcode?.trim().replace(/\s/g, '') || null,
-              isActive: true,
-            },
-          });
-          productId = created.id;
-          createdProducts++;
-          matchPool.push({
-            id: created.id,
-            name: created.name,
-            barcode: created.barcode,
-            externalCode: created.externalCode,
-            isPremix: Boolean(created.isPremix),
-          });
-        }
-
-        await tx.inventoryLine.create({
-          data: {
-            inventorySessionId: session.id,
-            productId: productId!,
-            stockMode: econRow.stockMode,
-            counted: row.quantityFact != null,
-            startStock: 0,
-            purchases: 0,
-            sales: 0,
-            endStock: econRow.endStock,
-            theoreticalEndStock: 0,
-            differenceVolume: 0,
-            differenceMoney: 0,
-            differencePercent: 0,
-          },
-        });
-      }
-
+      const { rows: items, createdProducts } = await resolveRows(tx, barId, uid, rows, wantPremix);
+      await tx.inventoryLine.createMany({
+        data: items.map(line => ({ inventorySessionId: session.id, startStock: 0, purchases: 0, sales: 0, theoreticalEndStock: 0, differenceMoney: 0, differencePercent: 0, differenceVolume: 0, ...line })),
+      });
       return { sessionId: session.id, createdProducts, lineCount: rows.length };
     }, BULK_INTERACTIVE_TRANSACTION);
 

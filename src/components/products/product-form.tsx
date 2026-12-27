@@ -1,5 +1,7 @@
 'use client';
 
+import { BottleHistory, ProfileScales } from './catalog-tools';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -48,6 +50,8 @@ const formSchema = z.object({
   category: productCategorySchema,
   subCategory: z.string().optional(),
   imageUrl: z.string().optional(),
+  barcode: z.string().nullish(),
+  externalCode: z.string().nullish(),
 
   bottleVolumeMl: z.coerce.number().positive('Должно быть положительным числом.'),
   fullBottleWeightG: z.coerce.number().optional(),
@@ -72,7 +76,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
   const barId = getWorkingBarId(user);
   const { toast } = useToast();
   const [isSaving, setIsSaving] = React.useState(false);
-  const { globalProducts, upsertProduct } = useProducts();
+  const { personalProducts, libraryProducts, upsertProduct } = useProducts();
   const [createInLibrary, setCreateInLibrary] = React.useState(false);
   const { suppliers, isLoading: isLoadingSuppliers } = useSuppliers();
 
@@ -83,7 +87,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
     defaultValues: product
       ? {
           ...product,
-          name: buildProductDisplayName(product.name, product.bottleVolumeMl),
+          name: product.name,
           subCategory: product.subCategory ?? undefined,
           imageUrl: product.imageUrl ?? undefined,
           fullBottleWeightG: product.fullBottleWeightG ?? undefined,
@@ -113,7 +117,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
   const volumeTouchedRef = React.useRef(false);
 
   React.useEffect(() => {
-    if (form.formState.isDirty) {
+    if (!product && form.formState.isDirty) {
       const image = PlaceHolderImages.find((p) => p.id.toLowerCase() === watchedCategory.toLowerCase());
       if (image) {
         form.setValue('imageUrl', image.imageUrl, { shouldDirty: true });
@@ -122,6 +126,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
   }, [watchedCategory, form]);
 
   React.useEffect(() => {
+    if (product) return;
     const { baseName, volumeMl } = extractVolume(watchedName ?? '');
     if (!volumeMl) return;
 
@@ -144,9 +149,17 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
       return;
     }
 
+    if (data.fullBottleWeightG && data.fullBottleWeightG <= (data.emptyBottleWeightG ?? 0)) {
+      form.setError('fullBottleWeightG',{ message: 'Полная бутылка должна быть тяжелее пустой.' });
+      return;
+    }
+    const globalProducts = createInLibrary ? libraryProducts : personalProducts;
     if (!product && globalProducts) {
       const { baseName } = extractVolume(data.name);
-      const duplicate = checkProductDuplicate(baseName, globalProducts, 85, data.bottleVolumeMl);
+      const sameVersion = globalProducts.filter(p =>
+        !(data.barcode?.trim() && p.barcode && data.barcode.replace(/\s/g, '') !== p.barcode.replace(/\s/g, '')) &&
+        !(data.emptyBottleWeightG && p.emptyBottleWeightG && data.emptyBottleWeightG !== p.emptyBottleWeightG));
+      const duplicate = checkProductDuplicate(baseName, sameVersion, 85, data.bottleVolumeMl);
 
       if (duplicate) {
         const duplicateDisplayName = buildProductDisplayName(duplicate.name, duplicate.bottleVolumeMl);
@@ -160,46 +173,42 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
       }
     }
 
+    if (product && !form.formState.isDirty) return;
     setIsSaving(true);
 
     const { baseName } = extractVolume(data.name);
     const shouldCreateInLibrary = !product && createInLibrary;
 
-    const productData: any = {
+    const productData = {
       ...data,
-      name: baseName,
+      name: product ? data.name : baseName,
       defaultSupplierId: data.defaultSupplierId || null,
       reorderPointMl: data.reorderPointMl || null,
       reorderQuantity: data.reorderQuantity || null,
       fullBottleWeightG: data.fullBottleWeightG || null,
       emptyBottleWeightG: data.emptyBottleWeightG || null,
       isInLibrary: product ? product.isInLibrary : shouldCreateInLibrary,
-      createdByUserId: product ? product.createdByUserId : user?.id || undefined,
     };
-
-    // Модель данных: библиотека и персональные взаимоисключающие.
-    // Если продукт в библиотеке, `barId` не должен быть установлен.
-    if (product) {
-      productData.barId = product.barId;
-    } else if (!shouldCreateInLibrary) {
-      productData.barId = barId || undefined;
-    }
 
     (async () => {
       try {
         if (product) {
-          const res = await fetch(`/api/products/${product.id}`, {
+          const res = await workspaceFetch(`/api/products/${product.id}`, {
             method: 'PATCH',
             headers: {
               'content-type': 'application/json',
             },
-            body: JSON.stringify({ product: productData }),
+            body: JSON.stringify({
+              expectedUpdatedAt: product.updatedAt,
+              product: Object.fromEntries(Object.entries(productData).filter(([key]) =>
+                form.getFieldState(key as keyof ProductFormValues).isDirty)),
+            }),
           });
           const json = await res.json();
           if (!res.ok) throw new Error(json?.error || 'Failed to update product');
           if (json?.product) upsertProduct(json.product as Product);
         } else {
-          const res = await fetch('/api/products', {
+          const res = await workspaceFetch('/api/products', {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -322,14 +331,18 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
           )}
         </div>
 
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Внимание!</AlertTitle>
-          <AlertDescription>ВАЖНО: Обязательно заполните вес полной и пустой бутылки, иначе расчеты будут некорректными!</AlertDescription>
-        </Alert>
-
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(['barcode','externalCode'] as const).map(key =>
+            <FormField key={key} control={form.control} name={key} render={({field})=>(
+              <FormItem><FormLabel>{key==='barcode'?'Штрихкод':'Артикул'}</FormLabel>
+                <FormControl><Input {...field} value={field.value ?? ''}/></FormControl><FormMessage/>
+              </FormItem>
+            )}/>)}
+        </div>
+        {product && <BottleHistory id={product.id}/>}
         <div className="space-y-6 p-6 rounded-lg border border-border bg-card/50">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Профиль бутылки для калькулятора</h3>
+          <ProfileScales apply={(key,grams)=>form.setValue(key,grams,{shouldDirty:true,shouldValidate:true})}/>
 
           <FormField
             control={form.control}
@@ -361,7 +374,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
                 <FormItem>
                   <FormLabel className="font-medium">Вес полной (г)</FormLabel>
                   <FormControl>
-                    <Input type="number" {...field} value={field.value ?? ''} placeholder="1150" className="text-left" />
+                    <Input type="number" step="any" {...field} value={field.value ?? ''} placeholder="1150" className="text-left" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -375,7 +388,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
                 <FormItem>
                   <FormLabel className="font-medium">Вес пустой (г)</FormLabel>
                   <FormControl>
-                    <Input type="number" {...field} value={field.value ?? ''} placeholder="450" className="text-left" />
+                    <Input type="number" step="any" {...field} value={field.value ?? ''} placeholder="450" className="text-left" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -395,7 +408,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
                   <FormItem>
                     <FormLabel className="font-medium">Минимальный остаток (мл)</FormLabel>
                     <FormControl>
-                      <Input type="number" {...field} value={field.value ?? ''} placeholder="Например, 350" className="text-left" />
+                      <Input type="number" step="any" {...field} value={field.value ?? ''} placeholder="Например, 350" className="text-left" />
                     </FormControl>
                     <FormDescription className="text-sm text-muted-foreground">
                       Когда остаток упадет ниже этого значения, товар попадет в автозаказ.
@@ -412,7 +425,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
                   <FormItem>
                     <FormLabel className="font-medium">Количество для заказа (бут.)</FormLabel>
                     <FormControl>
-                      <Input type="number" {...field} value={field.value ?? ''} placeholder="Например, 6" className="text-left" />
+                      <Input type="number" step="any" {...field} value={field.value ?? ''} placeholder="Например, 6" className="text-left" />
                     </FormControl>
                     <FormDescription className="text-sm text-muted-foreground">
                       Сколько бутылок заказывать, когда остаток низкий.
@@ -456,7 +469,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
           </div>
         </div>
 
-        {!product && (
+        {!product && user?.profile?.role === 'admin' && (
           <div className="space-y-6 p-6 rounded-lg border border-border bg-card/50">
             <div className="flex flex-row items-center justify-between rounded-lg border p-4">
               <div className="space-y-0.5">
@@ -486,7 +499,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
           />
         </div>
 
-        <Button type="submit" disabled={isSaving}>
+        <Button type="submit" disabled={isSaving || (!!product && !form.formState.isDirty)}>
           {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Сохранить продукт
         </Button>

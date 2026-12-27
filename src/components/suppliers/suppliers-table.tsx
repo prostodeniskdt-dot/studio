@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import {
   ColumnDef,
@@ -68,7 +69,7 @@ export function SuppliersTable({ suppliers, barId }: SuppliersTableProps) {
     if (!supplierToDelete || !user) return;
     (async () => {
       try {
-        const res = await fetch(`/api/suppliers/${supplierToDelete.id}`, {
+        const res = await workspaceFetch(`/api/suppliers/${supplierToDelete.id}`, {
           method: 'DELETE',
         });
         const json = await res.json();

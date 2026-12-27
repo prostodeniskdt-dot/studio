@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { useAuthSession, getWorkingBarId } from '@/contexts/auth-context';
 import type { PurchaseOrder, PurchaseOrderLine, Supplier, Product } from '@/lib/types';
@@ -39,7 +40,7 @@ export default function PurchaseOrdersPage() {
       if (!user) return;
       setIsLoadingOrders(true);
       try {
-        const res = await fetch('/api/purchase-orders', {
+        const res = await workspaceFetch('/api/purchase-orders', {
           cache: 'no-store',
         });
         const json = await res.json();
@@ -153,7 +154,7 @@ export default function PurchaseOrdersPage() {
 
     setIsDeleting(orderId);
     try {
-      const res = await fetch(`/api/purchase-orders/${orderId}`, {
+      const res = await workspaceFetch(`/api/purchase-orders/${orderId}`, {
         method: 'DELETE',
       });
       const json = await res.json();

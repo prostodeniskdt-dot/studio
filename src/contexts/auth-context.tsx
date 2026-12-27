@@ -1,5 +1,6 @@
 'use client';
 
+import { bindBar, preferredBar } from '@/lib/workspace-fetch';
 import React from 'react';
 
 export type BarAccess = 'owner' | 'staff' | 'viewer';
@@ -8,6 +9,7 @@ type AuthUser = {
   id: string;
   email: string;
   profile?: any;
+  bars?: { barId: string; access: BarAccess; name: string; owner: string }[];
   workingBarId?: string | null;
   barAccess?: BarAccess | null;
 };
@@ -28,11 +30,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refresh = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      const selected = preferredBar();
+      const res = await fetch('/api/auth/me', { cache: 'no-store', headers: selected ? { 'x-bar-id': selected } : {} });
       const json = await res.json();
       if (!res.ok || json?.ok === false) {
         setUser(null);
       } else {
+        bindBar(json.user?.workingBarId ?? null);
         setUser(json.user ?? null);
       }
     } finally {
@@ -42,6 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = React.useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    bindBar(null);
     setUser(null);
   }, []);
 
@@ -68,6 +73,6 @@ export function getWorkingBarId(user: Pick<AuthUser, 'id' | 'workingBarId'> | nu
 }
 
 export function canMutateWorkspace(user: Pick<AuthUser, 'barAccess'> | null | undefined): boolean {
-  return user?.barAccess !== 'viewer';
+  return user?.barAccess === 'owner' || user?.barAccess === 'staff';
 }
 

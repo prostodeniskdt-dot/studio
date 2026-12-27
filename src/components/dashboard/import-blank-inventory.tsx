@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -41,7 +42,7 @@ export function ImportBlankInventory() {
     fd.set('file', file);
     if (confirmDuplicate) fd.set('confirmDuplicate', 'true');
 
-    const res = await fetch('/api/inventory/import-blank', {
+    const res = await workspaceFetch('/api/inventory/import-blank', {
       method: 'POST',
       body: fd,
     });
@@ -66,7 +67,7 @@ export function ImportBlankInventory() {
 
     refresh();
     if (json.sessionId) {
-      const detailRes = await fetch(`/api/sessions/${json.sessionId}`, { cache: 'no-store' });
+      const detailRes = await workspaceFetch(`/api/sessions/${json.sessionId}`, { cache: 'no-store' });
       const detailJson = await detailRes.json();
       if (detailRes.ok && detailJson?.session) {
         addSession(detailJson.session as InventorySession);

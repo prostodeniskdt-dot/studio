@@ -1,4 +1,5 @@
 'use client';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { useParams, notFound } from 'next/navigation';
 import { useAuthSession, getWorkingBarId } from '@/contexts/auth-context';
@@ -32,7 +33,7 @@ export default function PurchaseOrderPage() {
         setOrder(null);
         setIsLoadingOrder(true);
         try {
-          const res = await fetch(`/api/purchase-orders/${id}`, {
+          const res = await workspaceFetch(`/api/purchase-orders/${id}`, {
             cache: 'no-store',
           });
           const json = await res.json();

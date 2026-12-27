@@ -1,4 +1,5 @@
 'use client';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { ProductsCardView } from "@/components/products/products-card-view";
 import { useProducts } from "@/contexts/products-context";
@@ -26,12 +27,10 @@ import {
 } from '@/components/ui/alert-dialog';
 
 export default function ProductsPage() {
-    const { personalProducts, isLoading, upsertProduct, removeProductById } = useProducts();
+    const { personalProducts, isLoading, upsertProduct } = useProducts();
     const [isSheetOpen, setIsSheetOpen] = React.useState(false);
     const [editingProduct, setEditingProduct] = React.useState<Product | undefined>(undefined);
     const [isArchiving, setIsArchiving] = React.useState<string | null>(null);
-    const [productToDelete, setProductToDelete] = React.useState<Product | null>(null);
-    const [isDeleting, setIsDeleting] = React.useState(false);
     const [showArchived, setShowArchived] = React.useState(false);
     const [searchQuery, setSearchQuery] = React.useState('');
     const [selectedCategory, setSelectedCategory] = React.useState<ProductCategory | undefined>();
@@ -60,12 +59,12 @@ export default function ProductsPage() {
 
         (async () => {
             try {
-                const res = await fetch(`/api/products/${product.id}`, {
+                const res = await workspaceFetch(`/api/products/${product.id}`, {
                     method: 'PATCH',
                     headers: {
                         'content-type': 'application/json',
                     },
-                    body: JSON.stringify({ product: { isActive: !currentIsActive } }),
+                    body: JSON.stringify({ product: { isActive: !currentIsActive }, expectedUpdatedAt: product.updatedAt }),
                 });
                 const json = await res.json();
                 if (!res.ok) throw new Error(json?.error || 'Failed to update product');
@@ -83,10 +82,6 @@ export default function ProductsPage() {
         })();
     };
 
-    const handleDeleteProduct = (product: Product) => {
-        setProductToDelete(product);
-    };
-
     const handleSendToLibrary = (product: Product) => {
         setProductToSendToLibrary(product);
     };
@@ -97,12 +92,12 @@ export default function ProductsPage() {
         setIsSendingToLibrary(true);
 
         try {
-            const res = await fetch(`/api/products/${productToSendToLibrary.id}`, {
+            const res = await workspaceFetch(`/api/products/${productToSendToLibrary.id}`, {
                 method: 'PATCH',
                 headers: {
                     'content-type': 'application/json',
                 },
-                body: JSON.stringify({ sendToLibrary: true }),
+                body: JSON.stringify({ sendToLibrary: true, expectedUpdatedAt: productToSendToLibrary.updatedAt }),
             });
             const json = await res.json();
             if (!res.ok) throw new Error(json?.error || 'Failed to send to library');
@@ -124,8 +119,8 @@ export default function ProductsPage() {
                 });
             }
             toast({ 
-                title: "Продукт отправлен в библиотеку", 
-                description: `Продукт "${buildProductDisplayName(productToSendToLibrary.name, productToSendToLibrary.bottleVolumeMl)}" теперь доступен всем пользователям.` 
+                title: "Продукт отправлен на проверку",
+                description: `Продукт "${buildProductDisplayName(productToSendToLibrary.name, productToSendToLibrary.bottleVolumeMl)}" останется в вашем баре. После проверки в библиотеке появится копия.`
             });
             setProductToSendToLibrary(null);
         } catch (serverError) {
@@ -136,44 +131,6 @@ export default function ProductsPage() {
             });
         } finally {
             setIsSendingToLibrary(false);
-        }
-    };
-
-    const confirmDelete = async () => {
-        if (!productToDelete || !barId) return;
-
-        setIsDeleting(true);
-
-        try {
-            const res = await fetch(`/api/products/${productToDelete.id}`, {
-                method: 'DELETE',
-            });
-            const json = await res.json();
-            if (!res.ok) throw new Error(json?.error || 'Failed to delete');
-            
-            if (typeof window !== 'undefined' && barId) {
-                try {
-                    localStorage.removeItem(`barboss_products_cache_${barId}`);
-                } catch (e) {
-                    // Игнорировать ошибки очистки кэша
-                }
-            }
-            
-            removeProductById(productToDelete.id);
-
-            toast({
-                title: "Продукт удален",
-                description: `Продукт "${buildProductDisplayName(productToDelete.name, productToDelete.bottleVolumeMl)}" был безвозвратно удален.`,
-            });
-            setProductToDelete(null);
-        } catch (serverError) {
-            toast({
-                variant: 'destructive',
-                title: 'Ошибка удаления',
-                description: 'Не удалось удалить продукт. Попробуйте еще раз.',
-            });
-        } finally {
-            setIsDeleting(false);
         }
     };
 
@@ -217,11 +174,15 @@ export default function ProductsPage() {
                 </Link>
             </div>
 
+            <Link href="/dashboard/products/archive" className="flex items-center justify-between gap-3 rounded-xl bg-zinc-950 p-4 text-white">
+              <div><h2 className="font-bold text-primary">Справочник бутылок</h2>
+                <p className="mt-1 text-xs text-zinc-300">Проверить фасовки и дополнить пустые поля</p></div>
+              <span className="text-xl text-primary">→</span>
+            </Link>
             <ProductsCardView
                 products={personalProducts || []}
                 onEdit={handleOpenSheet}
                 onArchive={handleArchiveAction}
-                onDelete={handleDeleteProduct}
                 onSendToLibrary={handleSendToLibrary}
                 onAdd={() => handleOpenSheet()}
                 isArchiving={isArchiving}
@@ -259,7 +220,7 @@ export default function ProductsPage() {
                         <AlertDialogTitle>Отправить продукт в библиотеку?</AlertDialogTitle>
                         <AlertDialogDescription>
                             Вы уверены, что хотите отправить продукт "{productToSendToLibrary ? buildProductDisplayName(productToSendToLibrary.name, productToSendToLibrary.bottleVolumeMl) : ''}" в общую библиотеку? 
-                            После этого он станет доступен всем пользователям, но вы больше не сможете его редактировать.
+                            Администратор проверит предложение. Исходная карточка останется в баре. Цены и поставщик не публикуются.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -269,29 +230,6 @@ export default function ProductsPage() {
                             disabled={isSendingToLibrary}
                         >
                             {isSendingToLibrary ? 'Отправка...' : 'Отправить в библиотеку'}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {/* Диалог подтверждения удаления */}
-            <AlertDialog open={!!productToDelete} onOpenChange={(open) => !open && setProductToDelete(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Удалить продукт?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            Вы уверены, что хотите удалить продукт "{productToDelete ? buildProductDisplayName(productToDelete.name, productToDelete.bottleVolumeMl) : ''}"? 
-                            Это действие нельзя отменить.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel onClick={() => setProductToDelete(null)}>Отмена</AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={confirmDelete}
-                            disabled={isDeleting}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {isDeleting ? 'Удаление...' : 'Удалить'}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

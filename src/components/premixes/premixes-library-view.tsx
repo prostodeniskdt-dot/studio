@@ -1,5 +1,6 @@
 'use client';
 
+import { useAuthSession } from '@/contexts/auth-context';
 import * as React from 'react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -38,6 +39,7 @@ export function PremixesLibraryView({
   onSubCategoryChange,
 }: PremixesLibraryViewProps) {
   // Дедупликация премиксов
+  const {user} = useAuthSession();
   const uniquePremixes = React.useMemo(() => {
     return dedupeProductsByName(premixes);
   }, [premixes]);
@@ -179,21 +181,20 @@ export function PremixesLibraryView({
             <AccordionContent>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
                 {categoryPremixes.map((premix) => (
-                  <div key={premix.id} className="relative">
+                  <div key={premix.id} className="flex flex-col gap-2">
                     <ProductCard
                       product={premix}
                       onEdit={onEdit ?? (() => {})}
                       onArchive={() => {}}
-                      onDelete={() => {}}
                       compact
                     />
-                    <div className="absolute bottom-16 right-2">
+                    <div className="w-full">
                       <Button
                         size="sm"
                         variant="default"
                         onClick={() => onAddToMyPremixes(premix)}
-                        disabled={isAdding != null}
-                        className="shadow-lg"
+                        disabled={isAdding != null || user?.barAccess==='viewer'}
+                        className="w-full shadow-md"
                       >
                         <Download className="mr-1.5 h-3.5 w-3.5" />
                         {isAdding === premix.id ? 'Добавление...' : 'В мои премиксы'}

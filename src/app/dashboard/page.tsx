@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { Button } from "@/components/ui/button";
 import { PlusCircle, Loader2 } from "lucide-react";
@@ -41,7 +42,7 @@ export default function SessionsPage() {
 
     try {
       const name = `Инвентаризация от ${new Date().toLocaleDateString('ru-RU')}`;
-      const res = await fetch('/api/sessions', {
+      const res = await workspaceFetch('/api/sessions', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ session: { name, status: 'in_progress' } }),

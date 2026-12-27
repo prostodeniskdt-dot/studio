@@ -1,13 +1,11 @@
-import { prisma } from '../src/lib/db';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { ProductCategory } from '@prisma/client';
 import { config } from 'dotenv';
-import { estimateFullBottleWeightG } from '../src/lib/bottle-weight-estimate';
 
-config({ path: path.join(process.cwd(), '.env') });
-config({ path: path.join(process.cwd(), '.env.local'), override: true });
+
+config({ path: ['.env.local', '.env'] });
 
 async function main() {
   const candidates = [
@@ -53,6 +51,7 @@ async function main() {
       : typeof textResult?.text === 'string'
         ? textResult.text
         : '';
+  await parser.destroy();
   if (!text) throw new Error('PDF прочитан, но текст извлечь не удалось.');
 
   const lines = text
@@ -92,7 +91,6 @@ async function main() {
     return Number.isFinite(n) ? n : null;
   }
 
-  const skippedExamples: string[] = [];
   let skippedCount = 0;
 
   function parseRow(line: string): Row | null {
@@ -108,7 +106,6 @@ async function main() {
     const m = line.match(/^(.*)\s+(\d+)\s*мл(?:\s+(\d+)\s*г)?$/i);
     if (!m) {
       skippedCount++;
-      if (skippedExamples.length < 20) skippedExamples.push(line);
       return null;
     }
 
@@ -160,115 +157,34 @@ async function main() {
 
   const want = [...dedup.values()];
 
-  const existing = await prisma.product.findMany({
-    where: { isInLibrary: true, barId: null },
-    select: {
-      id: true,
-      name: true,
-      category: true,
-      bottleVolumeMl: true,
-      emptyBottleWeightG: true,
-      fullBottleWeightG: true,
-    },
-  });
-  const existingMap = new Map(
-    existing.map((p) => [
-      `${p.name}__${p.category}__${p.bottleVolumeMl}`,
-      { id: p.id, emptyBottleWeightG: p.emptyBottleWeightG, fullBottleWeightG: p.fullBottleWeightG },
-    ]),
-  );
-
-  const toCreate = want.filter((r) => !existingMap.has(`${r.name}__${r.category}__${r.bottleVolumeMl}`));
-
-  if (toCreate.length > 0) {
-    await prisma.product.createMany({
-      data: toCreate.map((r) => ({
-        name: r.name,
-        category: r.category,
-        bottleVolumeMl: r.bottleVolumeMl,
-        emptyBottleWeightG: r.emptyBottleWeightG,
-        fullBottleWeightG:
-          r.emptyBottleWeightG != null
-            ? estimateFullBottleWeightG(r.bottleVolumeMl, r.emptyBottleWeightG)
-            : null,
-        isInLibrary: true,
-        barId: null,
-        usesVolumeCalculator: true,
-      })),
+  console.log('Распознано позиций', want.length, 'Пропущено строк', skippedCount);
+  if (!process.argv.includes('--apply') || process.argv.includes('--dry-run')) {
+    console.log('Предпросмотр. Для добавления новых карточек библиотеки укажите --apply.');
+    return;
+  }
+  const { prisma } = await import('../src/lib/db');
+  try {
+    const created = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(26220002)`;
+      const existing = await tx.product.findMany({
+        where: { isInLibrary: true, barId: null },
+        select: { name: true, bottleVolumeMl: true },
+      });
+      const key = (r: { name: string; bottleVolumeMl: number }) =>
+        r.name.toLowerCase().trim() + '|' + r.bottleVolumeMl;
+      const seen = new Set(existing.map(key));
+      const data = want.filter(row => {
+        if (seen.has(key(row))) return false;
+        seen.add(key(row));
+        return true;
+      }).map(row => ({ ...row, fullBottleWeightG: null, isInLibrary: true, usesVolumeCalculator: true }));
+      if (!data.length) return 0;
+      return (await tx.product.createMany({ data })).count;
     });
-  }
-
-  const toUpdate = want
-    .map((r) => {
-      const key = `${r.name}__${r.category}__${r.bottleVolumeMl}`;
-      const ex = existingMap.get(key);
-      if (!ex) return null;
-      // fill emptyBottleWeightG if missing in DB and present in PDF
-      if (ex.emptyBottleWeightG == null && r.emptyBottleWeightG != null) {
-        const ew = r.emptyBottleWeightG;
-        const fw =
-          ex.fullBottleWeightG == null ? estimateFullBottleWeightG(r.bottleVolumeMl, ew) : ex.fullBottleWeightG;
-        return { id: ex.id, emptyBottleWeightG: ew, fullBottleWeightG: fw };
-      }
-      return null;
-    })
-    .filter(Boolean) as Array<{ id: string; emptyBottleWeightG: number; fullBottleWeightG: number | null }>;
-
-  if (toUpdate.length > 0) {
-    await prisma.$transaction(
-      toUpdate.map((u) =>
-        prisma.product.update({
-          where: { id: u.id },
-          data: { emptyBottleWeightG: u.emptyBottleWeightG, fullBottleWeightG: u.fullBottleWeightG },
-        }),
-      ),
-    );
-  }
-
-  const missingFull = await prisma.product.findMany({
-    where: {
-      isPremix: false,
-      category: { not: ProductCategory.Premix },
-      usesVolumeCalculator: true,
-      fullBottleWeightG: null,
-      emptyBottleWeightG: { not: null },
-      bottleVolumeMl: { gt: 0 },
-    },
-    select: { id: true, bottleVolumeMl: true, emptyBottleWeightG: true },
-  });
-  if (missingFull.length > 0) {
-    await prisma.$transaction(
-      missingFull.map((p) =>
-        prisma.product.update({
-          where: { id: p.id },
-          data: {
-            fullBottleWeightG: estimateFullBottleWeightG(
-              p.bottleVolumeMl,
-              p.emptyBottleWeightG as number,
-            ),
-          },
-        }),
-      ),
-    );
-  }
-
-  console.log(
-    `Импорт таблицы: распознано строк=${rows.length}, уникальных=${want.length}, добавлено=${toCreate.length}, обновлено=${toUpdate.length}, заполнен_полный_вес=${missingFull.length}, уже было=${want.length - toCreate.length}, пропущено_строк=${skippedCount}`,
-  );
-
-  if (skippedExamples.length > 0) {
-    console.log(`Примеры пропущенных строк (до 20):`);
-    for (const s of skippedExamples) console.log(`- ${s}`);
+    console.log('Добавлено новых карточек', created);
+  } finally {
+    await prisma.$disconnect();
   }
 }
 
-main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
-  .catch(async (e) => {
-    console.error(e);
-    await prisma.$disconnect();
-    process.exit(1);
-  });
-
+main().catch(e => { console.error(e); process.exitCode = 1; });

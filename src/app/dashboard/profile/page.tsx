@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { useAuthSession } from '@/contexts/auth-context';
 import type { UserProfile } from '@/lib/types';
@@ -41,7 +42,7 @@ export default function ProfilePage() {
       if (!user) return;
       setIsLoadingProfile(true);
       try {
-        const res = await fetch('/api/me', {
+        const res = await workspaceFetch('/api/me', {
           cache: 'no-store',
         });
         const json = await res.json();
@@ -84,7 +85,7 @@ export default function ProfilePage() {
     if (!user) return;
     
     try {
-      const res = await fetch('/api/me', {
+      const res = await workspaceFetch('/api/me', {
         method: 'PATCH',
         headers: {
           'content-type': 'application/json',

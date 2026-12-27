@@ -1,5 +1,7 @@
 'use client';
 
+import { ReviewQueue } from '@/components/products/catalog-tools';
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { ProductsLibraryView } from '@/components/products/products-library-view';
 import { useProducts } from '@/contexts/products-context';
@@ -15,26 +17,13 @@ import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ProductForm } from '@/components/products/product-form';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 
 export default function ProductsLibraryPage() {
-    const { libraryProducts, isLoading, upsertProduct, removeProductById } = useProducts();
+    const { libraryProducts, isLoading, upsertProduct } = useProducts();
     const [searchQuery, setSearchQuery] = React.useState('');
     const [selectedCategory, setSelectedCategory] = React.useState<ProductCategory | undefined>();
     const [selectedSubCategory, setSelectedSubCategory] = React.useState<string | undefined>();
-    const [productToAdd, setProductToAdd] = React.useState<Product | null>(null);
     const [isAdding, setIsAdding] = React.useState<string | null>(null);
-    const [productToDelete, setProductToDelete] = React.useState<Product | null>(null);
-    const [isDeleting, setIsDeleting] = React.useState(false);
     const [isSheetOpen, setIsSheetOpen] = React.useState(false);
     const [editingProduct, setEditingProduct] = React.useState<Product | undefined>(undefined);
     const [isArchiving, setIsArchiving] = React.useState<string | null>(null);
@@ -61,10 +50,10 @@ export default function ProductsLibraryPage() {
         const currentIsActive = product.isActive ?? true;
         (async () => {
             try {
-                const res = await fetch(`/api/products/${product.id}`, {
+                const res = await workspaceFetch(`/api/products/${product.id}`, {
                     method: 'PATCH',
                     headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ product: { isActive: !currentIsActive } }),
+                    body: JSON.stringify({ product: { isActive: !currentIsActive }, expectedUpdatedAt: product.updatedAt }),
                 });
                 const json = await res.json();
                 if (!res.ok) throw new Error(json?.error || 'Failed to update product');
@@ -82,7 +71,6 @@ export default function ProductsLibraryPage() {
     };
 
     const handleAddToMyProducts = (product: Product) => {
-        setProductToAdd(product);
         handleConfirmAddToMyProducts(product);
     };
 
@@ -101,7 +89,7 @@ export default function ProductsLibraryPage() {
                 defaultSupplierId: _supplier,
                 ...rest
             } = product as any;
-            const res = await fetch('/api/products', {
+            const res = await workspaceFetch('/api/products', {
                 method: 'POST',
                 headers: {
                     'content-type': 'application/json',
@@ -132,7 +120,6 @@ export default function ProductsLibraryPage() {
                 title: "Продукт добавлен",
                 description: `Продукт "${buildProductDisplayName(product.name, product.bottleVolumeMl)}" добавлен в ваши продукты.`,
             });
-            setProductToAdd(null);
         } catch (serverError) {
             toast({
                 variant: 'destructive',
@@ -142,48 +129,6 @@ export default function ProductsLibraryPage() {
         } finally {
             setIsAdding(null);
             cloneFromLibraryLock.current = false;
-        }
-    };
-
-    const handleDeleteProduct = (product: Product) => {
-        setProductToDelete(product);
-    };
-
-    const confirmDelete = async () => {
-        if (!productToDelete || !user) return;
-
-        setIsDeleting(true);
-
-        try {
-            const res = await fetch(`/api/products/${productToDelete.id}`, {
-                method: 'DELETE',
-            });
-            const json = await res.json();
-            if (!res.ok) throw new Error(json?.error || 'Failed to delete');
-            
-            if (typeof window !== 'undefined' && barId) {
-                try {
-                    localStorage.removeItem(`barboss_products_cache_${barId}`);
-                } catch (e) {
-                    // Игнорировать ошибки очистки кэша
-                }
-            }
-            
-            removeProductById(productToDelete.id);
-
-            toast({
-                title: "Продукт удален",
-                description: `Продукт "${buildProductDisplayName(productToDelete.name, productToDelete.bottleVolumeMl)}" был безвозвратно удален.` 
-            });
-            setProductToDelete(null);
-        } catch (serverError) {
-            toast({
-                variant: 'destructive',
-                title: 'Ошибка удаления',
-                description: 'Не удалось удалить продукт. Попробуйте еще раз.',
-            });
-        } finally {
-            setIsDeleting(false);
         }
     };
 
@@ -213,7 +158,7 @@ export default function ProductsLibraryPage() {
     return (
         <div className="w-full space-y-4">
             <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                     <Link href="/dashboard/products">
                         <Button variant="ghost" size="sm" className="gap-2">
                             <ArrowLeft className="h-4 w-4" />
@@ -229,14 +174,15 @@ export default function ProductsLibraryPage() {
                 </div>
             </div>
 
+            <Link className="inline-block text-sm font-bold underline" href="/dashboard/products/archive">Справочник бутылок и сверка весов</Link>
+            {user?.profile?.role === 'admin' && user?.barAccess !== 'viewer' && <ReviewQueue/>}
             <ProductsLibraryView
-                products={libraryProducts || []}
+                products={libraryProducts.filter(p=>p.isActive || user?.profile?.role==='admin')}
                 onAddToMyProducts={handleAddToMyProducts}
                 onEdit={(p) => {
                     handleOpenSheet(p);
                 }}
                 onArchive={handleArchiveAction}
-                onDelete={handleDeleteProduct}
                 isAdding={isAdding}
                 isArchiving={isArchiving}
                 searchQuery={searchQuery}
@@ -259,29 +205,6 @@ export default function ProductsLibraryPage() {
                     <ProductForm product={editingProduct} onFormSubmit={handleCloseSheet} />
                 </SheetContent>
             </Sheet>
-
-            {/* Диалог подтверждения удаления */}
-            <AlertDialog open={!!productToDelete} onOpenChange={(open) => !open && setProductToDelete(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Удалить продукт?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            Вы уверены, что хотите удалить продукт "{productToDelete ? buildProductDisplayName(productToDelete.name, productToDelete.bottleVolumeMl) : ''}"? 
-                            Это действие нельзя отменить.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel onClick={() => setProductToDelete(null)}>Отмена</AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={confirmDelete}
-                            disabled={isDeleting}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            {isDeleting ? 'Удаление...' : 'Удалить'}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
         </div>
     );
 }

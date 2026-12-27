@@ -26,6 +26,6 @@ export function resolveImportRowEconomics(row: BlankParsedRow): ResolvedRowEcono
   const usesVolumeCalculator = stockMode === 'volume_ml';
   return {
     stockMode, usesVolumeCalculator, endStock: qty * factor,
-    defaultBottleMl: usesVolumeCalculator ? row.bottleMl ?? parseVolumeMlFromText(row.name) ?? 700 : 1,
+    defaultBottleMl: usesVolumeCalculator ? (row.volumeConflict ? 0 : row.bottleMl ?? parseVolumeMlFromText(row.name) ?? 0) : 1,
   };
 }

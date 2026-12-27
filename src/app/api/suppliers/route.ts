@@ -6,7 +6,7 @@ import { resolveWorkingBarContext } from '@/lib/bar-access';
 export async function GET(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     const suppliers = await prisma.supplier.findMany({
       where: { barId },
       orderBy: { updatedAt: 'desc' },

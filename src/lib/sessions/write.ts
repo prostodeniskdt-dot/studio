@@ -1,3 +1,4 @@
+import { resolveRows } from '@/lib/inventory-import/apply';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { BULK_INTERACTIVE_TRANSACTION } from '@/lib/db/transaction-defaults';
@@ -15,6 +16,14 @@ const change = addition.extend({
   startStock: amount, purchases: amount, sales: amount, endStock: amount,
 });
 export const patchSchema = z.object({
+  inventoryImport: z.object({
+    isPremix: z.boolean(),
+    rows: z.array(z.object({
+      name: z.string().trim().min(1), unitRaw: z.string(), group: z.string(),
+      code: z.string(), barcode: z.string(), quantityFact: amount.nullable(),
+      tareG: amount.optional(), bottleMl: amount.optional(), volumeConflict: z.boolean().optional(),
+    })).min(1),
+  }).optional(),
   session: z.object({ name: z.string().trim().min(1).optional(), status: z.literal('completed').optional() }).optional(),
   addProductLine: addition.optional(),
   addProductLines: addition.array().optional(),
@@ -27,7 +36,7 @@ export class InventoryConflict extends Error {
   constructor() { super('Данные уже изменились. Обновите страницу и сверьте свои замеры.'); }
 }
 
-export function writeInventory(id: string, barId: string, body: z.infer<typeof patchSchema>) {
+export function writeInventory(id: string, barId: string, uid: string, body: z.infer<typeof patchSchema>) {
   return prisma.$transaction(async tx => {
     // Writers for one session serialize here, including closing and concurrent additions.
     const lock = await tx.inventorySession.updateMany({
@@ -39,7 +48,7 @@ export function writeInventory(id: string, barId: string, body: z.infer<typeof p
     const byId = new Map(lines.map(l => [l.id, l]));
     const productsInSession = new Set(lines.map(l => l.productId));
     const closing = body.session?.status === 'completed';
-    if (closing) {
+    if (closing || body.inventoryImport) {
       const expected = new Map(body.snapshot?.map(l => [l.id, l.revision]));
       if (expected.size !== lines.length || lines.some(l => expected.get(l.id) !== l.revision)) {
         throw new InventoryConflict();
@@ -47,8 +56,26 @@ export function writeInventory(id: string, barId: string, body: z.infer<typeof p
     }
     const adds = [...(body.addProductLines ?? []), ...(body.addProductLine ? [body.addProductLine] : [])];
     const edits = body.upsertLines ?? [];
+    if (body.inventoryImport) {
+      if (adds.length || edits.length || body.session) throw new Error('Импорт выполняется отдельно');
+      const imported = await resolveRows(tx, barId, uid, body.inventoryImport.rows, body.inventoryImport.isPremix);
+      for (const row of imported.rows) {
+        const existing = lines.filter(l => l.productId === row.productId);
+        if (!existing.length) adds.push(row);
+        else if (row.counted) {
+          const prior = existing[0];
+          if (existing.length > 1 || row.stockMode !== prior.stockMode) {
+            throw new Error('Неоднозначная позиция или разные единицы измерения. Проверьте бланк.');
+          }
+          if (prior.counted && prior.endStock !== row.endStock) {
+            throw new Error('В бланке изменён уже принятый остаток. Сверьте замер вручную.');
+          }
+          if (!prior.counted) edits.push({ ...prior, ...row });
+        }
+      }
+    }
     const products = await tx.product.findMany({
-      where: { id: { in: [...adds, ...edits].map(l => l.productId) }, OR: [{ barId }, { isInLibrary: true }] },
+      where: { id: { in: [...adds, ...edits].map(l => l.productId) }, OR: [{ barId }, { isInLibrary: true, barId: null }] },
       select: { id: true, bottleVolumeMl: true, costPerBottle: true, portionVolumeMl: true },
     });
     const byProduct = new Map(products.map(p => [p.id, p]));

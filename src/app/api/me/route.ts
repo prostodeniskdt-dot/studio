@@ -10,7 +10,7 @@ export async function GET(req: Request) {
     let workingBarId: string | null = null;
     let barAccess: 'owner' | 'staff' | 'viewer' | null = null;
     try {
-      const ctx = await resolveWorkingBarContext(uid);
+      const ctx = await resolveWorkingBarContext(uid, req);
       workingBarId = ctx.barId;
       barAccess = ctx.access;
     } catch {

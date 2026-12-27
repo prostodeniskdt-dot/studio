@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -354,12 +355,12 @@ export function PremixForm({ premix, onFormSubmit }: PremixFormProps) {
     (async () => {
       try {
         if (premix) {
-          const res = await fetch(`/api/products/${premix.id}`, {
+          const res = await workspaceFetch(`/api/products/${premix.id}`, {
             method: 'PATCH',
             headers: {
               'content-type': 'application/json',
             },
-            body: JSON.stringify({ product: premixData }),
+            body: JSON.stringify({ product: premixData, expectedUpdatedAt: premix.updatedAt }),
           });
           const json = await res.json();
           if (!res.ok || json?.ok === false) throw new Error(json?.error || 'Failed');
@@ -376,7 +377,7 @@ export function PremixForm({ premix, onFormSubmit }: PremixFormProps) {
             description: `Премикс "${buildProductDisplayName(baseName, data.bottleVolumeMl)}" успешно обновлен.`,
           });
         } else {
-          const res = await fetch('/api/products', {
+          const res = await workspaceFetch('/api/products', {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -720,7 +721,7 @@ export function PremixForm({ premix, onFormSubmit }: PremixFormProps) {
         <Separator />
 
         {/* Опция создания в библиотеке (только для новых премиксов) */}
-        {!premix && (
+        {!premix && user?.profile?.role === 'admin' && (
           <div className="space-y-6 p-6 rounded-lg border border-border bg-card/50">
             <div className="flex flex-row items-center justify-between rounded-lg border p-4">
               <div className="space-y-0.5">

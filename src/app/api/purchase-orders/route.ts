@@ -10,7 +10,7 @@ function toIso(d: Date | null | undefined) {
 export async function GET(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     const orders = await prisma.purchaseOrder.findMany({
       where: { barId },
       include: { lines: true, supplier: true },
@@ -45,10 +45,11 @@ type UpsertBody = {
 export async function POST(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     await assertCanWriteBar(uid, barId);
     const body = await readJson<UpsertBody>(req);
 
+    if (!body.order.supplierId || !await prisma.supplier.count({ where: { id: body.order.supplierId, barId } })) throw new Error('Поставщик недоступен');
     const created = await prisma.purchaseOrder.create({
       data: {
         id: body.order.id ?? undefined,
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const { barId } = await resolveWorkingBarContext(uid);
+    const { barId } = await resolveWorkingBarContext(uid, req);
     await assertCanWriteBar(uid, barId);
     const { productId } = await readJson<{ productId: string }>(req);
     if (!productId) throw new Error('Выберите товар');

@@ -11,7 +11,7 @@ type PostBody = {
 export async function GET(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const barId = await getOwnedBarIdOrThrow(uid);
+    const barId = await getOwnedBarIdOrThrow(uid, req);
     const members = await prisma.barMember.findMany({
       where: { barId },
       orderBy: { createdAt: 'asc' },
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const uid = await requireUserId(req);
-    const barId = await getOwnedBarIdOrThrow(uid);
+    const barId = await getOwnedBarIdOrThrow(uid, req);
     const body = await readJson<PostBody>(req);
     const email = body.email.trim().toLowerCase();
     if (!email) {

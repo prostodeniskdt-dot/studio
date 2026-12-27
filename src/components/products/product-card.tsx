@@ -1,7 +1,10 @@
 'use client';
 
+import { useAuthSession } from '@/contexts/auth-context';
+import { archiveCard } from '@/lib/catalog/archive';
+import { mayBeEstimate } from '@/lib/catalog/suggestions';
 import * as React from 'react';
-import { Edit2, Archive, ArchiveRestore, MoreHorizontal, Loader2, Upload } from 'lucide-react';
+import { Edit2, MoreHorizontal } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,8 +12,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { Product } from '@/lib/types';
@@ -21,7 +22,6 @@ interface ProductCardProps {
   product: Product;
   onEdit: (product: Product) => void;
   onArchive: (product: Product) => void;
-  onDelete: (product: Product) => void;
   onSendToLibrary?: (product: Product) => void;
   isArchiving?: boolean;
   compact?: boolean;
@@ -31,13 +31,16 @@ export const ProductCard = React.memo<ProductCardProps>(({
   product, 
   onEdit, 
   onArchive, 
-  onDelete,
   onSendToLibrary,
   isArchiving = false,
   compact = true
 }) => {
+  const {user}=useAuthSession();
+  const editable=product.barId ? user?.barAccess==='owner' : user?.profile?.role==='admin' && user?.barAccess!=='viewer';
+  const archive = archiveCard(product.name);
+  const estimated = mayBeEstimate(product);
   const isActive = product.isActive ?? true;
-  const canSendToLibrary = onSendToLibrary && product.barId && product.isInLibrary !== true;
+  const canSendToLibrary = user?.barAccess!=='viewer' && onSendToLibrary && product.barId && product.isInLibrary !== true;
   const isPremixCard = product.isPremix === true || product.category === 'Premix';
   const calculatorOk = !isPremixCard && isProductCardComplete(product);
 
@@ -84,7 +87,7 @@ export const ProductCard = React.memo<ProductCardProps>(({
                   variant={calculatorOk ? 'outline' : 'destructive'}
                   className="text-xs border-dashed"
                 >
-                  {calculatorOk ? 'Калькулятор OK' : 'Заполните веса и объём'}
+                  {archive?.warning ? 'Сверьте версию' : !product.usesVolumeCalculator && product.usesVolumeCalculator!=null ? 'Ручной учёт' : estimated ? 'Возможна оценка' : calculatorOk ? 'Веса заполнены' : 'Уточните веса и объём'}
                 </Badge>
               )}
             </CardDescription>
@@ -93,80 +96,32 @@ export const ProductCard = React.memo<ProductCardProps>(({
       </CardHeader>
       
       <CardContent className="flex-1 pb-2">
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <div>
-            <div className="text-xs text-muted-foreground mb-0.5">Объем</div>
-            <div className="font-semibold">{product.bottleVolumeMl} мл</div>
-          </div>
-          {product.fullBottleWeightG && (
-            <div>
-              <div className="text-xs text-muted-foreground mb-0.5">Вес</div>
-              <div className="font-semibold">{product.fullBottleWeightG}г</div>
-            </div>
-          )}
+        {archive?.english && <p className="mb-2 text-xs text-muted-foreground">{archive.english}</p>}
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-3 text-xs">
+          <div>Объём<b className="block text-sm">{product.bottleVolumeMl ? product.bottleVolumeMl+' мл':'—'}</b></div>
+          <div>Тара<b className="block text-sm">{product.emptyBottleWeightG!=null ? product.emptyBottleWeightG+' г':'—'}</b></div>
+          <div>Полная<b className="block text-sm">{product.fullBottleWeightG ? product.fullBottleWeightG+' г':'—'}</b></div>
         </div>
+        {archive?.warning && <p className="mt-2 text-xs">{archive.warning}</p>}
+        {product.barcode && <p className="mt-2 text-xs text-muted-foreground">Штрихкод {product.barcode}</p>}
       </CardContent>
-
-      <CardFooter className="flex gap-2 pt-2 border-t">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onEdit(product)}
-          className="flex-1 text-xs"
-        >
-          <Edit2 className="mr-1.5 h-3.5 w-3.5" />
-          Редактировать
-        </Button>
-        <DropdownMenu>
+      {(editable || canSendToLibrary) && <CardFooter className="flex gap-2 border-t pt-2">
+        {editable && <Button variant="outline" size="sm" onClick={()=>onEdit(product)} className="flex-1 text-xs">
+          <Edit2 className="mr-1 size-4"/>Редактировать
+        </Button>}
+        {(!(product.isInLibrary && isPremixCard) || canSendToLibrary) && <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              className="px-2"
-              disabled={isArchiving}
-            >
-              {isArchiving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              )}
-              <span className="sr-only">Открыть меню</span>
+            <Button variant="outline" size="sm" disabled={isArchiving} aria-label="Действия с карточкой">
+              <MoreHorizontal className="size-4"/>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuLabel>Действия</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => onArchive(product)}>
-              {isActive ? (
-                <>
-                  <Archive className="mr-2 h-4 w-4" />
-                  Архивировать
-                </>
-              ) : (
-                <>
-                  <ArchiveRestore className="mr-2 h-4 w-4" />
-                  Восстановить
-                </>
-              )}
-            </DropdownMenuItem>
-            {canSendToLibrary && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => onSendToLibrary(product)}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Отправить в библиотеку
-                </DropdownMenuItem>
-              </>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem 
-              className="text-destructive focus:text-destructive focus:bg-destructive/10"
-              onClick={() => onDelete(product)}
-            >
-              Удалить
-            </DropdownMenuItem>
+            {editable && !(product.isInLibrary && isPremixCard) &&
+              <DropdownMenuItem onClick={()=>onArchive(product)}>{isActive?'Архивировать':'Восстановить'}</DropdownMenuItem>}
+            {canSendToLibrary && <DropdownMenuItem onClick={()=>onSendToLibrary?.(product)}>Предложить в библиотеку</DropdownMenuItem>}
           </DropdownMenuContent>
-        </DropdownMenu>
-      </CardFooter>
+        </DropdownMenu>}
+      </CardFooter>}
     </Card>
   );
 });

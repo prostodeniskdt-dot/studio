@@ -182,7 +182,7 @@ const VOLUME_RE =
   /(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*((?:мл|ml|[mм][lл])|(?:л|l)|(?:cl|[cс][lл]))(?=$|[\s)\],.])/giu;
 
 export function extractVolume(original: string): { baseName: string; volumeMl?: number } {
-  const s = normalizeInput(original);
+  const s = normalizeInput(original).replace(/(?<![\d.,])([5-9]|[1-9]\d)л(?=\s+(?:©\s*)?(?:0[.,]|1\s*л))/giu, '$1 лет');
   let lastMl: number | undefined;
 
   for (const m of s.matchAll(VOLUME_RE)) {
@@ -208,11 +208,20 @@ export function extractVolume(original: string): { baseName: string; volumeMl?: 
 
 export function buildProductDisplayName(originalName: string, bottleVolumeMl?: number | null): string {
   const { baseName, volumeMl: fromName } = extractVolume(originalName);
-  const translatedName = translateNameOnly(baseName);
-
   const volumeMl = bottleVolumeMl ?? fromName;
+  const name = baseName.replace(/\s+(0[.,]\d{1,3})$/, (match, size: string) =>
+    Math.round(Number(size.replace(',', '.')) * 1000) === volumeMl ? '' : match);
+  const translatedName = translateNameOnly(name);
   
   return volumeMl ? `${translatedName} ${volumeMl} мл` : translatedName;
+}
+
+// Old two-column exports use a display label as the only identifier.
+// Accept that spelling on import, subject to the same ambiguity checks.
+export function legacyProductDisplayName(originalName: string, ml: number) {
+  const name = normalizeInput(originalName).replace(VOLUME_RE, " ").replace(/\s+/g, " ").trim();
+  const translated = translateNameOnly(name);
+  return ml ? `${translated} ${ml} мл` : translated;
 }
 
 export const translateProductName = buildProductDisplayName;
@@ -314,10 +323,8 @@ export function translateSubCategory(subCategory: ProductSubCategory): string {
 export function dedupeProductsByName(products: Product[]): Product[] {
   const map = new Map<string, Product>();
 
-  const normalizeForDedupe = (s: string) => s.toLowerCase().replace(/\s+/g, '').replace(/мл/g, 'ml');
-
   for (const item of products) {
-    const key = `${normalizeForDedupe(item.name)}:${item.bottleVolumeMl}`;
+    const key = item.id;
     const existing = map.get(key);
 
     if (!existing) {

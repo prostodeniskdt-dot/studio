@@ -1,5 +1,6 @@
 'use client';
 
+import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import {
   ColumnDef,
@@ -96,7 +97,7 @@ export function PremixesTable({ premixes }: { premixes: Product[] }) {
 
     (async () => {
       try {
-        const res = await fetch(`/api/products/${premix.id}`, {
+        const res = await workspaceFetch(`/api/products/${premix.id}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ product: updateData }),
@@ -122,7 +123,7 @@ export function PremixesTable({ premixes }: { premixes: Product[] }) {
     setIsDeleting(true);
 
     try {
-        const res = await fetch(`/api/products/${premixToDelete.id}`, {
+        const res = await workspaceFetch(`/api/products/${premixToDelete.id}`, {
           method: 'DELETE',
         });
         const json = await res.json();

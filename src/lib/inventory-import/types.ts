@@ -1,4 +1,5 @@
 export type BlankParsedRow = {
+  volumeConflict?: boolean;
   bottleMl?: number;
   tareG?: number;
   group: string;

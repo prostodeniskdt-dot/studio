@@ -1,130 +1,60 @@
 import { prisma } from '@/lib/db';
-import { requireUserId } from '@/lib/auth-server';
-import { jsonResponse, readJson, statusFromApiError } from '@/lib/http';
-import { resolveWorkingBarContext } from '@/lib/bar-access';
-import { prismaProductPatchData } from '@/lib/api/product-patch-data';
+import { jsonResponse } from '@/lib/http';
+import { patchFields, productFields } from '@/lib/api/product-patch-data';
+import { catalogAccess, catalogError, CatalogConflict, changeCard, lockCard, publication, record, validateCard } from '@/lib/catalog/server';
 
-function mapProduct(p: any) {
-  return {
-    ...p,
-    createdAt: p.createdAt?.toISOString?.() ?? p.createdAt,
-    updatedAt: p.updatedAt?.toISOString?.() ?? p.updatedAt,
-  };
-}
+type Context = { params: Promise<{id:string}> };
 
-type PatchBody = {
-  product?: Record<string, unknown>;
-  sendToLibrary?: boolean;
-};
-
-async function normalizeDefaultSupplierIdForBar(supplierId: unknown, barId: string | null): Promise<string | null> {
-  if (supplierId === null || supplierId === '') return null;
-  if (typeof supplierId !== 'string' || !barId) return null;
-  const found = await prisma.supplier.findFirst({
-    where: { id: supplierId, barId },
-    select: { id: true },
-  });
-  return found ? supplierId : null;
-}
-
-export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function PATCH(req: Request, ctx: Context) {
   try {
-    const uid = await requireUserId(req);
-    const { barId: workingBarId, access } = await resolveWorkingBarContext(uid);
-    const { id } = await ctx.params;
-    if (access === 'viewer') {
-      return jsonResponse({ ok: false, error: 'Forbidden' }, { status: 403 });
-    }
-    const body = await readJson<PatchBody>(req);
-
-    const existing = await prisma.product.findUnique({ where: { id } });
-    if (!existing) return jsonResponse({ ok: false, error: 'Not found' }, { status: 404 });
-
-    const isLibraryGlobal =
-      existing.isInLibrary === true && (existing.barId == null || existing.barId === '');
-    const canEdit =
-      (existing.barId && existing.barId === workingBarId) ||
-      (existing.createdByUserId && existing.createdByUserId === uid) ||
-      isLibraryGlobal;
-    if (!canEdit) return jsonResponse({ ok: false, error: 'Forbidden' }, { status: 403 });
-
-    const sendToLibrary = body.sendToLibrary === true;
-    const rawPatch = { ...(body.product ?? {}) };
-
-    const premixIngredients = rawPatch?.premixIngredients as
-      | Array<{ productId: string; volumeMl: number; ratio: number }>
-      | undefined;
-
-    const prismaPatch = prismaProductPatchData(rawPatch);
-
-    if (Object.prototype.hasOwnProperty.call(prismaPatch, 'defaultSupplierId')) {
-      if (sendToLibrary) {
-        prismaPatch.defaultSupplierId = null;
-      } else {
-        prismaPatch.defaultSupplierId = await normalizeDefaultSupplierIdForBar(
-          prismaPatch.defaultSupplierId,
-          workingBarId
-        );
+    const scope = await catalogAccess(req);
+    const {id} = await ctx.params;
+    const body = await req.json();
+    const result = await prisma.$transaction(async tx => {
+      const p = await lockCard(tx,id,scope, body.expectedUpdatedAt);
+      if (body.sendToLibrary === true) {
+        if (!p.barId) throw new Error('Forbidden');
+        const proposal = productFields.parse(publication(p));
+        await validateCard(tx,proposal,null);
+        await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${id} FOR UPDATE`;
+        const last = await tx.catalogEvent.findFirst({where:{productId:id,kind:'pending'}});
+        if (last) throw new CatalogConflict('Предложение уже ожидает проверки.');
+        await record(tx,p,scope.uid,'pending',proposal);
+        return {pending:true};
       }
-    }
-
-    const updated = await prisma.product.update({
-      where: { id },
-      data: {
-        ...prismaPatch,
-        ...(sendToLibrary
-          ? {
-              isInLibrary: true,
-              barId: null,
-              defaultSupplierId: null,
-            }
-          : {}),
-      },
+      const fields = patchFields.parse(body.product);
+      if (!Object.keys(fields).length) throw new Error('Forbidden');
+      if (scope.access === 'staff' && p.barId) throw new Error('Forbidden');
+      return {product: await changeCard(tx,scope,p,fields,'Редактирование')};
     });
-
-    if (premixIngredients) {
-      await prisma.premixIngredient.deleteMany({ where: { premixId: id } });
-      if (premixIngredients.length > 0) {
-        await prisma.premixIngredient.createMany({
-          data: premixIngredients.map((ing) => ({
-            premixId: id,
-            ingredientProductId: ing.productId,
-            volumeMl: ing.volumeMl,
-            ratio: ing.ratio,
-          })),
-          skipDuplicates: true,
-        });
-      }
-    }
-
-    return jsonResponse({ ok: true, product: mapProduct(updated) });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return jsonResponse({ ok: false, error: msg }, { status: statusFromApiError(msg) });
-  }
+    return jsonResponse({ok:true, ...result});
+  } catch (e) { return catalogError(e); }
 }
 
-export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+// Preserve references in finished inventories, orders and recipes.
+export async function DELETE(req: Request, ctx: Context) {
   try {
-    const uid = await requireUserId(req);
-    const { barId: workingBarId, access } = await resolveWorkingBarContext(uid);
-    if (access === 'viewer') {
-      return jsonResponse({ ok: false, error: 'Forbidden' }, { status: 403 });
-    }
-    const { id } = await ctx.params;
+    const {id} = await ctx.params;
+    const scope = await catalogAccess(req);
+    const product = await prisma.$transaction(async tx => {
+      const p = await lockCard(tx,id,scope);
+      if (p.barId && scope.access !== 'owner') throw new Error('Forbidden');
+      return changeCard(tx,scope,p,{isActive:false},'Архив');
+    });
+    return jsonResponse({ok:true, product});
+  } catch (e) { return catalogError(e); }
+}
 
-    const existing = await prisma.product.findUnique({ where: { id } });
-    if (!existing) return jsonResponse({ ok: false, error: 'Not found' }, { status: 404 });
-
-    const canDelete =
-      (existing.barId && existing.barId === workingBarId) ||
-      (existing.createdByUserId && existing.createdByUserId === uid);
-    if (!canDelete) return jsonResponse({ ok: false, error: 'Forbidden' }, { status: 403 });
-
-    await prisma.product.delete({ where: { id } });
-    return jsonResponse({ ok: true });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return jsonResponse({ ok: false, error: msg }, { status: statusFromApiError(msg) });
-  }
+export async function GET(req: Request, ctx: Context) {
+  try {
+    const {id} = await ctx.params;
+    const scope = await catalogAccess(req);
+    const card = await prisma.product.findFirst({where:{id, OR:[{barId:scope.barId},{barId:null,isInLibrary:true}]}});
+    if (!card || (!card.barId && !scope.admin)) throw new Error('Forbidden');
+    const events = await prisma.catalogEvent.findMany({
+      where:{productId:id,barId:card.barId,kind:{in:['updated','created']}},
+      select:{createdAt:true,payload:true},orderBy:{createdAt:'desc'},take:30,
+    });
+    return jsonResponse({events});
+  } catch (e) { return catalogError(e); }
 }

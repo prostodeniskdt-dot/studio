@@ -74,6 +74,42 @@ test('a mobile picker can retry without filters after an immediate browser rejec
   await expect(panel.getByText('Показать все устройства')).toHaveCount(0);
 });
 
+test('iPhone can discover scales independently by name, manufacturer or service and remember a working filter', async ({page}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeRenpho(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Bluefy' });
+    window.addEventListener('DOMContentLoaded', () => {
+      const pick = navigator.bluetooth.requestDevice;
+      navigator.bluetooth.requestDevice = async (options = {filters: []}) => {
+        if (!('filters' in options) || options.filters.length !== 1) throw new Error();
+        const [filter] = options.filters;
+        if (filter.name === 'ES-SNG01') throw new DOMException('Empty picker', 'NotFoundError');
+        if (filter.manufacturerData?.[0]?.companyIdentifier === 0x1a10) throw new DOMException('', 'NotSupportedError');
+        if (filter.services?.[0] !== '00001a10-0000-1000-8000-00805f9b34fb') throw new Error();
+        return pick(options);
+      };
+    });
+  });
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Весы', exact: true }).first().click();
+  const panel = page.getByRole('dialog');
+  await panel.getByText('Подключить по Bluetooth').click();
+  await expect(panel.getByRole('alert')).toContainText('Весы не выбраны');
+  await panel.getByText('Найти по метке RENPHO').click();
+  await expect(panel.getByRole('alert')).toContainText('NotSupportedError');
+  await panel.getByText('Найти по сервису весов').click();
+  await expect(panel.getByText('Поставьте груз на весы')).toBeVisible();
+  await frame(page, '55aa140004000004ed08');
+  await frame(page, '55aa1000040000000013');
+  expect(await page.evaluate(() => localStorage.getItem('barboss.scale.search'))).toBeNull();
+  await frame(page, '55aa100004000004ed04');
+  await expect(panel.getByText('1261 г')).toBeVisible();
+  await panel.getByText('Отключить весы').click();
+  await page.reload();
+  await connect(page);
+});
+
 test('direct BLE accepts stable readings only, recalculates volume and releases after zero', async ({page}) => {
   await fakeRenpho(page);
   const product = await page.request.post('/api/products', { data: { product: {

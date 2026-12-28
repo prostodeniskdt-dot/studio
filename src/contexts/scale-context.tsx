@@ -4,10 +4,21 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { webBluetooth } from '@/lib/scales/bluetooth';
 import { publisher, relay, stopSharing, type Snapshot, type Station } from '@/lib/scales/relay';
 import { canMutateWorkspace, useAuthSession } from './auth-context';
-import type { ScaleTransport } from '@/lib/scales/transport';
+import type { ScalePicker, ScaleTransport } from '@/lib/scales/transport';
 import type { Reading } from '@/lib/scales/renpho';
 
 type Mode = 'off' | 'connecting' | 'direct' | 'remote';
+
+// Remember only the working search method. Never save a device ID or
+// turn an explicit request to show all nearby devices into the default.
+const SEARCH_KEY = 'barboss.scale.search';
+function preferredSearch(): Exclude<ScalePicker, 'all'> {
+  try {
+    const saved = localStorage.getItem(SEARCH_KEY);
+    if (saved === 'manufacturer' || saved === 'service') return saved;
+  } catch { /* Private browsing may disable storage. */ }
+  return 'filtered';
+}
 
 function useScaleConnection(transport: ScaleTransport) {
   const { user } = useAuthSession();
@@ -16,7 +27,8 @@ function useScaleConnection(transport: ScaleTransport) {
   const [scanning, setScanning] = useState(false);
   const [accountStation, setAccountStation] = useState<string | null>(null);
   const autoJoin = useRef(true);
-  const [offerAll, setOfferAll] = useState(false);
+  const [showSearchOptions, setShowSearchOptions] = useState(false);
+  const [defaultPicker, setDefaultPicker] = useState(preferredSearch);
   const [supported, setSupported] = useState(false);
   const [mode, setMode] = useState<Mode>('off');
   const [message, setMessage] = useState('');
@@ -48,7 +60,7 @@ function useScaleConnection(transport: ScaleTransport) {
     setBusy(false);
     setSharing(null);
     setMode('off');
-    setOfferAll(false);
+    setShowSearchOptions(false);
     setMessage(reason);
     setReading(null);
     setClaimed(-1);
@@ -107,10 +119,11 @@ function useScaleConnection(transport: ScaleTransport) {
     return session.current.signal;
   }
 
-  function connect(picker: 'filtered' | 'all' = 'filtered') {
+  function connect(picker: ScalePicker = defaultPicker) {
     // A lost direct connection must not silently switch to another scale in the bar.
     autoJoin.current = false;
     const signal = begin();
+    let remember = picker !== 'all' && picker !== defaultPicker;
     void transport.connect(signal, {
       connected: () => {
         if (signal.aborted) return;
@@ -120,9 +133,15 @@ function useScaleConnection(transport: ScaleTransport) {
       closed(message, retry) {
         if (signal.aborted) return;
         disconnect(message);
-        setOfferAll(retry === 'all');
+        setShowSearchOptions(retry === 'alternatives');
       },
       reading: (value, hint) => {
+        if (signal.aborted) return;
+        if (remember && picker !== 'all' && value?.stable && value.grams > 0) {
+          remember = false;
+          setDefaultPicker(picker);
+          try { localStorage.setItem(SEARCH_KEY, picker); } catch { /* Use in memory only. */ }
+        }
         latest.current = value;
         setReading(value);
         setMessage(hint ?? '');
@@ -294,7 +313,7 @@ function useScaleConnection(transport: ScaleTransport) {
   const used = !!reading?.stable && reading.grams > 0 && reading.cycle <= claimed;
   const ready = !used && !busy && reading?.stable && reading.grams > 0 &&
     reading.until > Date.now() ? reading : null;
-  return { mode, supported, offerAll, busy, reading, sharing, message, used, ready, connect, disconnect: () => disconnect('', true),
+  return { mode, supported, showSearchOptions, defaultPicker, busy, reading, sharing, message, used, ready, connect, disconnect: () => disconnect('', true),
     share: () => share(claimed), invite, join, take, available, accountStation, setScanning };
 }
 

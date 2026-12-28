@@ -1,10 +1,32 @@
 import { createWeighing, decodeRenpho } from './renpho';
 
-import type { ScaleEvents, ScaleTransport } from './transport';
+import type { ScaleEvents, ScalePicker, ScaleTransport } from './transport';
 
 // Use canonical UUIDs throughout. Some Web Bluetooth bridges do not expand 16-bit aliases.
 const SERVICE = '00001a10-0000-1000-8000-00805f9b34fb';
 const WEIGHT = '00001a12-0000-1000-8000-00805f9b34fb';
+
+// A scale can expose its GATT service only after connection. On iOS keep
+// discovery by name independent of advertised services and prefix support.
+function pickerOptions(picker: ScalePicker): RequestDeviceOptions {
+  const optionalServices = [SERVICE];
+  switch (picker) {
+    case 'all':
+      return { acceptAllDevices: true, optionalServices };
+    case 'manufacturer':
+      // Observed in the ES-SNG01 N3 advertisement (ha-renpho-food-scale/PROTOCOL.md).
+      return { filters: [{ manufacturerData: [{ companyIdentifier: 0x1a10 }] }], optionalServices };
+    case 'service':
+      return { filters: [{ services: [SERVICE] }], optionalServices };
+    case 'filtered': {
+      const ios = /iPad|iPhone|iPod|Bluefy/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const filters = ios ? [{ name: 'ES-SNG01' }] :
+        [{ namePrefix: 'ES-SNG01' }, { namePrefix: 'RENPHO' }, { services: [SERVICE] }];
+      return { filters, optionalServices };
+    }
+  }
+}
 
 const failures = {
   search: 'Браузер не открыл список устройств.',
@@ -15,13 +37,19 @@ const failures = {
 };
 type Step = keyof typeof failures;
 
-function failureMessage(step: Step, error: unknown) {
+function failureMessage(step: Step, error: unknown, picker: ScalePicker) {
   // iOS bridges can reject with plain objects or strings. Never display raw device data.
   const name = error && typeof error === 'object' && 'name' in error ? error.name : error;
   const code = typeof name === 'string' && /^(NotAllowed|Security|NotFound|Abort|Type|Network|NotSupported|InvalidState|Operation|Unknown)Error$/.test(name)
     ? name : 'Error';
   if (step === 'search' && (code === 'NotFoundError' || code === 'AbortError')) {
-    return 'Весы не выбраны. Если ES-SNG01 нет в списке, включите весы и повторите поиск.';
+    return 'Весы не выбраны. Если список пуст, попробуйте другой способ поиска.';
+  }
+  if (step === 'search' && (code === 'TypeError' || code === 'NotSupportedError')) {
+    return 'Браузер отклонил этот способ поиска. Попробуйте другой. (search · ' + code + ')';
+  }
+  if (step === 'search' && picker !== 'filtered' && code === 'Error') {
+    return 'Не удалось выбрать весы. Попробуйте другой способ поиска.';
   }
   const hint = step === 'search'
     ? ' Проверьте доступ браузера к Bluetooth. На iPhone откройте «Настройки → Конфиденциальность и безопасность → Bluetooth → Bluefy».'
@@ -34,7 +62,7 @@ export const webBluetooth: ScaleTransport = {
   connect: connectRenpho,
 };
 
-async function connectRenpho(signal: AbortSignal, callbacks: ScaleEvents, picker: 'filtered' | 'all' = 'filtered') {
+async function connectRenpho(signal: AbortSignal, callbacks: ScaleEvents, picker: ScalePicker = 'filtered') {
   let step: Step = 'search';
   let device: BluetoothDevice | undefined;
   let output: BluetoothRemoteGATTCharacteristic | undefined;
@@ -58,12 +86,7 @@ async function connectRenpho(signal: AbortSignal, callbacks: ScaleEvents, picker
   signal.addEventListener('abort', cleanup, { once: true });
   try {
     // Keep the picker in the click handler. A second request needs a new user gesture.
-    device = await navigator.bluetooth.requestDevice(picker === 'all'
-      ? { acceptAllDevices: true, optionalServices: [SERVICE] }
-      : {
-          filters: [{ namePrefix: 'ES-SNG01' }, { namePrefix: 'RENPHO' }, { services: [SERVICE] }],
-          optionalServices: [SERVICE],
-        });
+    device = await navigator.bluetooth.requestDevice(pickerOptions(picker));
     if (signal.aborted) return;
     step = 'connect';
     if (!device.gatt) throw new Error();
@@ -83,6 +106,6 @@ async function connectRenpho(signal: AbortSignal, callbacks: ScaleEvents, picker
   } catch (error) {
     cleanup();
     if (signal.aborted) return;
-    callbacks.closed(failureMessage(step, error), step === 'search' ? 'all' : undefined);
+    callbacks.closed(failureMessage(step, error, picker), step === 'search' ? 'alternatives' : undefined);
   }
 }

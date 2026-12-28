@@ -8,6 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogHeader, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 
+const searches = [
+  ['filtered', 'Найти по названию ES-SNG01'],
+  ['manufacturer', 'Найти по метке RENPHO'],
+  ['service', 'Найти по сервису весов'],
+] as const;
+
 export function ScaleControls({ setup = false }: { setup?: boolean }) {
   const scale = useScale();
   const { user } = useAuthSession();
@@ -55,11 +61,16 @@ export function ScaleControls({ setup = false }: { setup?: boolean }) {
           <Button type="button" className="h-11 w-full" variant={available.length ? 'outline' : 'default'} onClick={() => scale.connect()}>
             <Bluetooth/>Подключить по Bluetooth
           </Button>
-          {scale.offerAll && <Button type="button" className="h-11 w-full" variant="outline"
-            onClick={() => scale.connect('all')}>Показать все устройства</Button>}
-          <p className="text-sm text-muted-foreground">{scale.offerAll
-            ? 'В общем списке выберите только свои весы ES-SNG01.'
-            : 'Включите весы и выберите ES-SNG01. Закройте приложение RENPHO.'}
+          {scale.showSearchOptions && <div className="space-y-2">
+            {searches.map(([picker, label]) => picker !== scale.defaultPicker &&
+              <Button key={picker} type="button" className="h-11 w-full" variant="outline"
+                onClick={() => scale.connect(picker)}>{label}</Button>)}
+            <Button type="button" className="h-10 w-full" variant="ghost"
+              onClick={() => scale.connect('all')}>Показать все устройства</Button>
+          </div>}
+          <p className="text-sm text-muted-foreground">{scale.showSearchOptions
+            ? 'Поднесите телефон к включённым весам. Выбирайте только свои ES-SNG01. Если видны одни коды, не выбирайте наугад.'
+            : 'Закройте RENPHO Health, включите весы и выберите ES-SNG01.'}
             {canMutateWorkspace(user) && ' Вес будет виден на ваших устройствах в этом баре.'}</p>
         </> : canMutateWorkspace(user) ? !available.length && <div className="space-y-2 text-sm">
           <p className="flex items-center gap-2 font-semibold"><Radio className="size-4"/>Ищем весы в вашем аккаунте</p>

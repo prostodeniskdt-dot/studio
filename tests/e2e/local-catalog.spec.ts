@@ -117,3 +117,40 @@ test('staff can propose local products and cannot change an owner’s recipe', a
     await colleague.close();
   }
 });
+
+test('iiko preview is read-only and requires explicit selection and the same workspace', async ({page}) => {
+  const endpoint = '/api/integrations/iiko';
+  const client = page.request;
+  const {user} = await (await client.get('/api/auth/me')).json();
+  const action = {action:'import', preview:randomUUID(), ids:['1']};
+  const headers = {'x-bar-id':user.workingBarId};
+  expect((await client.post(endpoint,{data:action})).status()).toBe(403);
+  expect((await client.post(endpoint,{data:action,headers})).status()).toBe(409);
+  expect(await load(client)).toHaveLength(0);
+
+  const submissions: unknown[] = [];
+  await page.route('**'+endpoint, async route => {
+    const body = route.request().postDataJSON();
+    submissions.push(body);
+    const item = {id:'1',name:'Джин 0,7 л',group:'Джин',category:'Gin',num:'007',ml:700,alcohol:true,existing:false};
+    await route.fulfill({ json: body.action === 'preview' ?
+      {preview:action.preview,closed:true,groupsAvailable:true,rows:[item,{...item,id:'2',num:'008',existing:true}]} :
+      {added:1,skipped:0} });
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/dashboard/products');
+  await page.getByText('Импорт из iiko',{exact:true}).click();
+  await page.getByPlaceholder('bar.iiko.it').fill('sample.iiko.it');
+  await page.getByLabel('Логин iikoOffice').fill('example');
+  await page.getByLabel('Пароль iikoOffice').fill('temporary-fixture');
+  await page.getByRole('button',{name:'Проверить подключение'}).click();
+  await expect(page.getByText('Номенклатура доступна')).toBeVisible();
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0]).toMatchObject({action:'preview',pass:expect.stringMatching(/^[0-9a-f]{40}$/)});
+  expect(JSON.stringify(submissions)).not.toContain('temporary-fixture');
+  await expect(page.getByRole('button',{name:'Добавить в бар · 0'})).toBeDisabled();
+  await page.getByText('Выбрать все новые из списка').click();
+  await page.getByRole('button',{name:'Добавить в бар · 1'}).click();
+  await expect(page.getByText('Импорт завершён')).toBeVisible();
+  expect(submissions[1]).toEqual(action);
+});

@@ -13,7 +13,7 @@ import { buildProductDisplayName } from '@/lib/utils';
 import { ProductForm } from '@/components/products/product-form';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Library, Upload } from 'lucide-react';
+import { Library, Upload, ArrowDownToLine } from 'lucide-react';
 import Link from 'next/link';
 import {
   AlertDialog,
@@ -179,6 +179,16 @@ export default function ProductsPage() {
                 <p className="mt-1 text-xs text-zinc-300">Проверить фасовки и дополнить пустые поля</p></div>
               <span className="text-xl text-primary">→</span>
             </Link>
+            {user?.barAccess === 'owner' && (
+              <Link href="/dashboard/products/iiko" className="flex items-center gap-3 rounded-xl border bg-card p-4 hover:border-primary">
+                <ArrowDownToLine className="size-5 shrink-0" />
+                <div className="flex-1">
+                  <h2 className="font-bold">Импорт из iiko</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">Проверить подключение и выбрать товары</p>
+                </div>
+                <span aria-hidden="true">→</span>
+              </Link>
+            )}
             <ProductsCardView
                 products={personalProducts || []}
                 onEdit={handleOpenSheet}

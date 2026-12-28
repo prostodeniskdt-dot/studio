@@ -1,8 +1,15 @@
-import { Martini } from 'lucide-react';
+import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
 export function AppLogo({ className }: { className?: string }) {
-  return <div className={cn('inline-flex items-center gap-2 text-xl font-extrabold tracking-tight', className)}>
-    <Martini className="h-6 w-6" aria-hidden="true" />BarBoss
-  </div>;
+  return (
+    <Image
+      src="/mark.svg?v=2"
+      alt="BAR BOSS ONLINE"
+      width={96}
+      height={96}
+      unoptimized
+      className={cn('size-24 shrink-0 rounded-xl', className)}
+    />
+  );
 }

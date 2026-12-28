@@ -136,7 +136,7 @@ export default function DashboardLayout({
                 <SidebarInset className="flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
                   <ClientOnly>
                     <header className="sticky top-0 z-10 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center gap-3 border-b pt-[env(safe-area-inset-top)] bg-background/80 backdrop-blur-sm px-4 sm:px-6">
-                      {(user?.bars?.length ?? 0) < 2 && <AppLogo className="md:hidden" />}
+                      {(user?.bars?.length ?? 0) < 2 && <AppLogo className="size-11 rounded-lg md:hidden" />}
                       <BarSwitcher/>
                       <div className="flex-1" />
                       <InstallApp compact />

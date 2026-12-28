@@ -138,7 +138,7 @@ export default function LoginPage() {
     <div className="w-full min-h-svh bg-background">
       <div className="grid min-h-svh grid-rows-[auto_1fr] bg-background lg:grid-rows-1 lg:grid-cols-[1.05fr_1fr]">
         <aside className="flex items-center justify-between bg-sidebar px-6 py-4 text-sidebar-foreground lg:flex-col lg:items-start lg:px-[5vw] lg:py-12">
-          <AppLogo className="text-2xl text-sidebar-primary" />
+          <AppLogo className="size-16 lg:size-24" />
           <div className="w-24 lg:mx-auto lg:my-auto lg:w-full lg:max-w-lg lg:pb-16">
             <p className="mb-12 hidden text-[clamp(2.5rem,4.2vw,4.25rem)] font-extrabold leading-[1.07] tracking-[-.045em] lg:block">
               Каждая капля<br /><span className="text-sidebar-primary">на счету.</span>

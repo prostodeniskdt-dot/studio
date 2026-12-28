@@ -68,7 +68,7 @@ export function AppSidebar() {
   return (
     <>
       <SidebarHeader>
-        <AppLogo className="text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
+        <AppLogo className="mx-auto size-20 group-data-[collapsible=icon]:hidden" />
       </SidebarHeader>
       <SidebarContent>
         <SidebarMenu>

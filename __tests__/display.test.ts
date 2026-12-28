@@ -1,5 +1,5 @@
 import { stableDisplay } from '@/lib/scales/camera';
-import { asGrams, findDisplay, readDisplay } from '@/lib/scales/display';
+import { asGrams, findDisplay, inspectDisplay, readDisplay } from '@/lib/scales/display';
 
 // Independent raster fixture with separated strokes, shadows and a slight tilt.
 function lcd(text: string, color = 'blue', lean = 0, tilt = 0) {
@@ -75,4 +75,44 @@ test('three readings must be consecutive, current and positive', () => {
   expect(read('202', 2720)).toBeNull();
   expect(read('202', 2960)).toBeNull();
   expect(read('202', 3200)).toBe('202');
+});
+
+test('dim displays retain all digits and the decimal point in sensor noise', () => {
+  for (const style of ['blue', 'gray', 'black']) {
+    const pixels = lcd('7.85', style, 0.07, -0.04);
+    pixels.data.forEach((value, i) => {
+      pixels.data[i] = value * 0.16 + ((i * 37) % 7) - 3;
+    });
+    expect(readDisplay(pixels, style === 'blue')).toBe('7.85');
+  }
+});
+
+test('reject a blown reflection and an unlit display with specific guidance', () => {
+  const pixels = lcd('201');
+  for (let y = 30; y < 90; y++) {
+    pixels.data.fill(255, 4 * (y * pixels.width + 156), 4 * (y * pixels.width + 188));
+  }
+  expect(inspectDisplay(pixels, true)).toEqual({ value: null, hint: expect.stringMatching(/Блик/) });
+  pixels.data.fill(7);
+  expect(inspectDisplay(pixels)).toEqual({ value: null, hint: expect.stringMatching(/Мало света/) });
+});
+
+test('locally adjust to uneven light across a gray LCD', () => {
+  const pixels = lcd('201', 'gray');
+  pixels.data.forEach((value, i) => {
+    const x = Math.floor(i / 4) % pixels.width;
+    pixels.data[i] = 20 + 0.4 * value + (120 * x) / pixels.width;
+  });
+  expect(readDisplay(pixels)).toBe('201');
+});
+
+test('a dark decimal survives JPEG colour loss', () => {
+  const pixels = lcd('7.85', 'blue');
+  for (let i = 0; i < pixels.width * pixels.height; i++) {
+    const x = i % pixels.width;
+    // The tiny dot has retained its darkness but its colour has mixed with the panel.
+    if (x >= 157 && x < 163 && pixels.data[i * 4] < 40) pixels.data.set([35, 62, 102], i * 4);
+    for (let k = 0; k < 3; k++) pixels.data[4 * i + k] *= 0.28;
+  }
+  expect(readDisplay(pixels, true)).toBe('7.85');
 });

@@ -18,13 +18,12 @@ export async function register() {
   );
   // Static, version-controlled DO block. No request or environment data in the SQL.
   await prisma.$executeRawUnsafe(sql);
-  for (const migration of ['20261226203000_scale_station', '20261226220000_catalog_events']) {
-    try {
-      const script = await readFile(join(process.cwd(), 'prisma/migrations', migration, 'migration.sql'), 'utf8');
-      await prisma.$executeRawUnsafe(script);
-    } catch {
-      // Keep login, reads and inventory available even if CREATE is restricted.
-      console.error('Apply the following migration as database owner', migration);
-    }
+  const migration = '20261226220000_catalog_events';
+  try {
+    const script = await readFile(join(process.cwd(), 'prisma/migrations', migration, 'migration.sql'), 'utf8');
+    await prisma.$executeRawUnsafe(script);
+  } catch {
+    // Keep login, reads and inventory available even if CREATE is restricted.
+    console.error('Apply the following migration as database owner', migration);
   }
 }

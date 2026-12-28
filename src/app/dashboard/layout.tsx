@@ -6,7 +6,7 @@ import {
   SidebarInset,
 } from "@/components/ui/sidebar";
 import { InstallApp } from '@/components/install-app';
-import { MobileNav } from '@/components/mobile-nav';
+import { CameraShortcut, MobileNav } from '@/components/mobile-nav';
 import { AppLogo } from '@/components/app-logo';
 import { BarSwitcher } from '@/components/bar-switcher';
 import { UserNav } from "@/components/user-nav";
@@ -23,8 +23,6 @@ import { Loader2, ShieldX } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { logger } from "@/lib/logger";
-import { ScaleProvider } from '@/contexts/scale-context';
-import { ScaleButton } from '@/components/scales/scale-controls';
 import { Footer } from "@/components/footer";
 
 
@@ -127,7 +125,6 @@ export default function DashboardLayout({
       <ProductsProvider key={barId}>
         <SessionsProvider barId={barId}>
           <SuppliersProvider barId={barId}>
-            <ScaleProvider key={JSON.stringify([barId, user?.id])}>
             <SidebarProvider>
               <div className="flex min-h-svh w-full min-w-0">
                 <Sidebar>
@@ -140,7 +137,7 @@ export default function DashboardLayout({
                       <BarSwitcher/>
                       <div className="flex-1" />
                       <InstallApp compact />
-                      <div className="hidden md:block"><ScaleButton /></div>
+                      <div className="hidden md:block"><CameraShortcut /></div>
                       <UserNav />
                     </header>
                     <MobileNav/>
@@ -154,7 +151,6 @@ export default function DashboardLayout({
                 </SidebarInset>
               </div>
             </SidebarProvider>
-            </ScaleProvider>
           </SuppliersProvider>
         </SessionsProvider>
       </ProductsProvider>

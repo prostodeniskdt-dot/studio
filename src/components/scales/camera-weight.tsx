@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Camera, Check, ImagePlus, RotateCcw, ScanLine, ZoomIn } from 'lucide-react';
+import { Camera, Flashlight, ImagePlus, RotateCcw, ScanLine, ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,26 +17,39 @@ import { asGrams, type DisplayUnit } from '@/lib/scales/display';
 
 type Actions = (grams: number, close: () => void) => ReactNode;
 
-export function CameraWeight({
-  children,
-  disabled,
-  subject,
-  wide,
-}: {
-  children?: Actions;
+type CameraProps = {
+  children: Actions;
+  subject: string;
   disabled?: boolean;
-  subject?: string;
-  wide?: boolean;
-}) {
+};
+
+export function CameraWeight(props: CameraProps) {
   const [open, setOpen] = useState(false);
+  return <CameraDialog {...props} open={open} onOpenChange={setOpen} showTrigger />;
+}
+
+export function CameraDialog({
+  children,
+  subject,
+  disabled,
+  open,
+  onOpenChange,
+  showTrigger,
+}: CameraProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  showTrigger?: boolean;
+}) {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button type="button" className={wide ? 'h-11 w-full' : 'h-10'} disabled={disabled}>
-          <Camera />
-          Считать камерой
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {showTrigger && (
+        <DialogTrigger asChild>
+          <Button type="button" className="h-11 w-full" disabled={disabled}>
+            <Camera />
+            Считать камерой
+          </Button>
+        </DialogTrigger>
+      )}
       {open && (
         <DialogContent
           onOpenAutoFocus={(e) => e.preventDefault()}
@@ -50,18 +63,16 @@ export function CameraWeight({
               <ScanLine className="size-5" />
               Вес с дисплея
             </DialogTitle>
-            <DialogDescription className="break-words">
-              {subject || 'Проверка показания без записи в инвентаризацию'}
-            </DialogDescription>
+            <DialogDescription className="break-words">{subject}</DialogDescription>
           </DialogHeader>
-          <Scanner close={() => setOpen(false)}>{children}</Scanner>
+          <Scanner close={() => onOpenChange(false)}>{children}</Scanner>
         </DialogContent>
       )}
     </Dialog>
   );
 }
 
-function Scanner({ children, close }: { children?: Actions; close: () => void }) {
+function Scanner({ children, close }: { children: Actions; close: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -77,11 +88,39 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
   const [unit, setUnit] = useState<DisplayUnit | null>('g');
   const [hasImage, setHasImage] = useState(false);
   const grams = asGrams(text, unit);
+  const torchTrack = useRef<MediaStreamTrack | null>(null);
+  const [torch, setTorch] = useState<boolean | null>(null);
+  const [changingLight, setChangingLight] = useState(false);
+  const [lightError, setLightError] = useState('');
+  const settingsVersion = useRef(0);
+
+  async function toggleLight() {
+    const track = torchTrack.current;
+    if (!track || changingLight) return;
+    setChangingLight(true);
+    setLightError('');
+    try {
+      const constraints = { torch: !torch } as MediaTrackConstraintSet;
+      await track.applyConstraints({ advanced: [constraints] });
+      if (torchTrack.current === track) {
+        settingsVersion.current++;
+        setTorch(!torch);
+      }
+    } catch {
+      if (torchTrack.current === track)
+        setLightError('Не удалось переключить фонарик. Попробуйте боковой свет.');
+    } finally {
+      if (torchTrack.current === track) setChangingLight(false);
+    }
+  }
 
   function restart(photo?: File) {
     setText('');
     setError('');
     setFixed(false);
+    setTorch(null);
+    setChangingLight(false);
+    setLightError('');
     setHasImage(false);
     setUnit('g');
     frame.current = centered();
@@ -100,11 +139,13 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
       url: string | undefined,
       raf = 0;
     let timer: ReturnType<typeof setTimeout>;
-    const stable = stableDisplay();
+    let stable = stableDisplay();
+    let version = settingsVersion.current;
     const stop = () => {
       cancelled = true;
       clearTimeout(timer);
       cancelAnimationFrame(raf);
+      torchTrack.current = null;
       stream?.getTracks().forEach((track) => track.stop());
       player.srcObject = null;
       if (url) URL.revokeObjectURL(url);
@@ -137,8 +178,8 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
         setZoom(frame.current.zoom);
         const draw = () => {
           finder.draw(image, frame.current);
-          const value = finder.read();
-          setStatus(value ? 'На фото · ' + value : 'Подвиньте фото и увеличьте цифры');
+          const { value, hint } = finder.read();
+          setStatus(value ? 'На фото · ' + value : hint);
           setText(value ?? '');
           setUnit(value?.includes('.') ? null : 'g');
         };
@@ -159,7 +200,15 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      stream.getVideoTracks()[0]?.addEventListener('ended', hide, { once: true });
+      const track = stream.getVideoTracks()[0];
+      track?.addEventListener('ended', hide, { once: true });
+      const capabilities = track?.getCapabilities?.() as
+        | (MediaTrackCapabilities & { torch?: boolean })
+        | undefined;
+      if (capabilities?.torch && typeof track.applyConstraints === 'function') {
+        torchTrack.current = track;
+        setTorch(false);
+      }
       player.srcObject = stream;
       timer = setTimeout(() => fail('Камера не передаёт изображение. Попробуйте фото.'), 8000);
       await player.play();
@@ -180,16 +229,22 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
           if (now - lastRead < 210 || mediaTime === player.currentTime) return;
           lastRead = now;
           mediaTime = player.currentTime;
-          const value = finder.read();
+          if (version !== settingsVersion.current) {
+            version = settingsVersion.current;
+            stable = stableDisplay();
+          }
+          const { value, hint } = finder.read();
           const result = stable(value, now);
           if (result) found(result);
           else
             setStatus(
               value && Number(value) > 0
                 ? 'Проверяем · ' + value
-                : now - started > 5000
-                  ? 'Уберите блики или измените масштаб'
-                  : 'Наведите рамку на цифры'
+                : value
+                  ? 'Поставьте предмет на весы'
+                  : now - started > 1400
+                    ? hint
+                    : 'Наведите рамку на цифры'
             );
         } catch {
           fail('Не удалось прочитать кадр. Попробуйте фото.');
@@ -266,7 +321,7 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
           }}
         />
         <p className="pointer-events-none absolute inset-x-0 bottom-[6%] text-center text-sm font-medium">
-          <span className="rounded-full bg-black/75 px-3 py-1 text-white">
+          <span className="inline-block max-w-[96%] rounded-2xl bg-black/80 px-3 py-1 leading-tight text-white">
             {fixed ? 'Сверьте с дисплеем' : status}
           </span>
         </p>
@@ -295,15 +350,34 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
                     f.dx *= z / f.zoom;
                     f.dy *= z / f.zoom;
                     f.zoom = z;
+                    settingsVersion.current++;
                     setZoom(z);
                     redraw.current?.();
                   }}
                 />
                 <span className="min-w-10 text-right text-sm tabular-nums">{zoom.toFixed(1)}×</span>
               </label>
+              {!photo && torch !== null && (
+                <Button
+                  type="button"
+                  variant={torch ? 'default' : 'outline'}
+                  aria-pressed={torch}
+                  disabled={changingLight}
+                  onClick={toggleLight}
+                  className="h-11"
+                >
+                  <Flashlight />
+                  {torch ? 'Выключить фонарик' : 'Включить фонарик'}
+                </Button>
+              )}
+              {lightError && (
+                <p role="status" className="text-sm">
+                  {lightError}
+                </p>
+              )}
               <p className="text-sm">
-                {photo ? 'Перетащите фото в рамку.' : 'Держите телефон ровно.'} Поместите весь дисплей в
-                рамку. На весах выберите граммы или oz.
+                {photo ? 'Перетащите фото в рамку.' : 'Держите телефон ровно.'} В рамке должны быть все цифры.
+                Выберите на весах граммы или oz.
               </p>
             </>
           )}
@@ -404,15 +478,7 @@ function Scanner({ children, close }: { children?: Actions; close: () => void })
               </p>
             )}
           </div>
-          {grams !== null &&
-            (children ? (
-              children(grams, close)
-            ) : (
-              <Button type="button" className="h-11" onClick={close}>
-                <Check />
-                Готово · {grams} г
-              </Button>
-            ))}
+          {grams !== null && children(grams, close)}
           <Button type="button" variant="outline" className="h-11" onClick={() => restart(source.photo)}>
             <RotateCcw />
             {photo ? 'Вернуться к фото' : 'Сканировать снова'}

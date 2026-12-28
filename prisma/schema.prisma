@@ -73,7 +73,7 @@ model AuthUser {
 }
 
 model AuthSession {
-  station   ScaleStation?
+  station   ScaleStation? @ignore
   id        String   @id @default(cuid())
   userId    String
   user      AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -127,7 +127,7 @@ model UserProfile {
 }
 
 model Bar {
-  stations    ScaleStation[]
+  stations    ScaleStation[] @ignore
   id          String   @id @default(cuid())
   name        String
   location    String?
@@ -357,7 +357,9 @@ model InventoryLine {
 }
 
 
+// Retain the historical table in migration diffs without exposing it through the client.
 model ScaleStation {
+  @@ignore
   id         String      @id @default(uuid())
   sessionId  String      @unique
   session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)

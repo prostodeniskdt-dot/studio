@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Input } from '@/components/ui/input';
 import { cn, translateCategory, translateSubCategory, buildProductDisplayName } from '@/lib/utils';
 import { InventoryWeighing } from '@/components/scales/inventory-weighing';
-import { Loader2, Package, ShoppingCart, Scale } from 'lucide-react';
+import { Loader2, Package, ShoppingCart, Camera } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
@@ -187,9 +187,9 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
                               </span>
                               {isEditable && line.stockMode !== 'pieces' && (
                                 <Button type="button" variant="outline" size="sm"
-                                  aria-label={'Взвесить · ' + line.product.name}
+                                  aria-label={'Считать камерой · ' + line.product.name}
                                   onClick={() => setWeighId(line.id)}>
-                                  <Scale/><span className="hidden sm:inline">Взвесить</span>
+                                  <Camera/><span className="hidden sm:inline">Камера</span>
                                 </Button>
                               )}
                               {line.counted && line.stockMode === 'volume_ml' && !!line.product.reorderPointMl && line.endStock < line.product.reorderPointMl && (

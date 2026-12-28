@@ -3,9 +3,27 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Calculator, ClipboardList, Menu, Package } from 'lucide-react';
+import { Calculator, Camera, ClipboardList, Menu, Package } from 'lucide-react';
 import { useSidebar } from '@/components/ui/sidebar';
-import { ScaleButton } from '@/components/scales/scale-controls';
+import { Button } from '@/components/ui/button';
+
+export function CameraShortcut({ mobile = false }: { mobile?: boolean }) {
+  const here = usePathname() === '/dashboard/calculator';
+  const link = { href: '/dashboard/calculator?camera=1', replace: here, scroll: !here };
+  if (!mobile) return (
+    <Button asChild variant="outline" className="h-10">
+      <Link {...link}><Camera />Камера</Link>
+    </Button>
+  );
+  return (
+    <Link {...link} className="flex flex-col items-center gap-1 font-bold text-primary">
+      <span className="relative -mt-2 flex h-10 w-14 items-center justify-center rounded-2xl bg-primary text-zinc-950">
+        <Camera size={23} />
+      </span>
+      Камера
+    </Link>
+  );
+}
 
 export function MobileNav() {
   const path = usePathname();
@@ -19,7 +37,7 @@ export function MobileNav() {
     <Link href="/dashboard/calculator" className={item} aria-current={path === '/dashboard/calculator' ? 'page' : undefined}>
       <Calculator size={20}/>Расчёт
     </Link>
-    <ScaleButton mobile/>
+    <CameraShortcut mobile/>
     <Link href="/dashboard/products" className={item} aria-current={path.startsWith('/dashboard/products') ? 'page' : undefined}>
       <Package size={20}/>Продукты
     </Link>

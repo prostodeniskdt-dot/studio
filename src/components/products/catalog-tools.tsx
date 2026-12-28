@@ -2,10 +2,8 @@
 import { useState, useEffect } from 'react';
 import { workspaceFetch } from '@/lib/workspace-fetch';
 import { useProducts } from '@/contexts/products-context';
-import { useScale } from '@/contexts/scale-context';
 import { Button } from '@/components/ui/button';
 import { CameraWeight } from '@/components/scales/camera-weight';
-import { ScaleButton } from '@/components/scales/scale-controls';
 import { useToast } from '@/hooks/use-toast';
 import type { Product } from '@/lib/types';
 import { translateCategory } from '@/lib/utils';
@@ -39,25 +37,16 @@ export function BottleHistory({id}:{id:string}) {
       </div>)}</div>
   </details>;
 }
-export function ProfileScales({apply}:{apply:(key:'emptyBottleWeightG'|'fullBottleWeightG',g:number)=>void}) {
-  const {mode,ready,take,used} = useScale();
-  const weigh = async (field:'emptyBottleWeightG'|'fullBottleWeightG') => {
-    if (ready && await take(ready)) apply(field,ready.grams);
-  };
+export function BottleCamera({apply}:{apply:(key:'emptyBottleWeightG'|'fullBottleWeightG',g:number)=>void}) {
   return <div className="space-y-2">
-    <CameraWeight wide subject="Карточка товара · выберите, какую бутылку взвесили">
+    <CameraWeight subject="Карточка товара · выберите, какую бутылку взвесили">
       {(grams,close)=><>
         <Button type="button" className="h-11" onClick={()=>{apply('emptyBottleWeightG',grams);close();}}>Пустая бутылка · {grams} г</Button>
         <Button type="button" className="h-11" variant="outline" onClick={()=>{apply('fullBottleWeightG',grams);close();}}>Полная бутылка · {grams} г</Button>
         <p className="text-xs text-muted-foreground">Проверьте выбранное поле перед сохранением карточки.</p>
       </>}
     </CameraWeight>
-    <div className="flex flex-wrap gap-2"><ScaleButton compact={mode==='off'}/>
-      {mode!=='off' && <>
-        <Button type="button" disabled={!ready} onClick={()=>weigh('emptyBottleWeightG')}>Взять тару</Button>
-        <Button type="button" disabled={!ready} onClick={()=>weigh('fullBottleWeightG')}>Взять полную</Button></>}
-    </div>
-    <p className="text-xs text-muted-foreground">{used?'Снимите груз и дождитесь нуля. ':'Взвешивайте с одинаковой крышкой, без гейзера. '}Изменения вступят в силу после сохранения.</p>
+    <p className="text-xs text-muted-foreground">Взвешивайте с одинаковой крышкой, без гейзера. Изменения вступят в силу после сохранения.</p>
   </div>;
 }
 type Proposal = {id:string;payload:Product};

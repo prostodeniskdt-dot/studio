@@ -102,17 +102,15 @@ test('photo fallback, unit selection, correction and cancel preserve the draft',
   });
   await denyCamera(page);
   await page.goto('/dashboard/sessions/' + (await imported.json()).sessionId);
-  await expect(page.getByLabel('Взвесить · Лайм')).toHaveCount(0);
-  await page.getByLabel('Взвесить · Соль').click();
-  await page.getByText('Считать камерой', { exact: true }).click();
+  await expect(page.getByLabel('Считать камерой · Лайм')).toHaveCount(0);
+  await page.getByLabel('Считать камерой · Соль').click();
   await expect(page.getByText(/Разрешите камеру/)).toBeVisible();
   await photo(page, '7.85');
   await expect(page.getByRole('button', { name: /Внести/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'oz', exact: true }).click();
   await page.getByText('Внести 223 г').click();
   await expect(page.getByLabel('Остаток · Соль')).toHaveValue('223');
-  await page.getByLabel('Взвесить · Соль').click();
-  await page.getByText('Считать камерой', { exact: true }).click();
+  await page.getByLabel('Считать камерой · Соль').click();
   await photo(page, '201');
   await expect(page.getByText('Прибавить до 424 г')).toBeVisible();
   await page.getByLabel('Показание дисплея').fill('202');
@@ -136,4 +134,63 @@ test('card scanner sets only the chosen field and does not save it', async ({ pa
   expect(
     (await (await page.request.get('/api/products')).json()).personalProducts[0].emptyBottleWeightG
   ).toBe(450);
+});
+
+test('camera shortcut scans first, applies to one bottle and reopens without losing the selection', async ({
+  page,
+}) => {
+  await bottle(page);
+  await denyCamera(page);
+  await page.goto('/dashboard');
+  const shortcut = page.getByRole('link', { name: 'Камера', exact: true });
+  await shortcut.click();
+  await expect(page.getByText(/Разрешите камеру/)).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/calculator$/);
+  await expect(page.getByRole('button', { name: 'Включить фонарик' })).toHaveCount(0);
+  await photo(page, '800');
+  await page.getByText('Взять 800 г').click();
+  await expect(page.getByText('Выберите бутылку для расчёта')).toBeInViewport();
+  await page.getByText('Выберите продукт', { exact: true }).click();
+  await page.getByRole('option', { name: /Тестовый ром/ }).click();
+  await expect(page.locator('#currentWeight')).toHaveValue('800');
+  await expect(page.getByText('350', { exact: true })).toBeVisible();
+  await shortcut.click();
+  await expect(page.getByRole('dialog')).toContainText('Тестовый ром');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#currentWeight')).toHaveValue('800');
+  await page.reload();
+  await expect(page.getByText('Выберите продукт', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('#currentWeight')).toHaveValue('');
+});
+
+test('desktop camera reacts to darkness, toggles light with support, releases on close', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/dashboard');
+  await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    const stream = canvas.captureStream(10);
+    const track = stream.getVideoTracks()[0];
+    const timer = setInterval(() => {
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (track.readyState === 'ended') clearInterval(timer);
+    }, 100);
+    Object.defineProperty(track, 'getCapabilities', { value: () => ({ torch: true }) });
+    Object.defineProperty(track, 'applyConstraints', {
+      value: async (options: { advanced: { torch: boolean }[] }) => {
+        document.body.dataset.torch = String(options.advanced[0].torch);
+      },
+    });
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => stream } });
+    Object.defineProperty(window, 'testTrack', { value: track });
+  });
+  await page.getByRole('link', { name: 'Камера', exact: true }).click();
+  await expect(page.getByText(/Мало света/)).toBeVisible({ timeout: 8000 });
+  await page.getByText('Включить фонарик').click();
+  await expect(page.locator('body')).toHaveAttribute('data-torch', 'true');
+  await page.getByText('Выключить фонарик').click();
+  await expect(page.locator('body')).toHaveAttribute('data-torch', 'false');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate('window.testTrack.readyState')).toBe('ended');
 });

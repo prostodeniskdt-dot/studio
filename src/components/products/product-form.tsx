@@ -1,6 +1,6 @@
 'use client';
 
-import { BottleHistory, ProfileScales } from './catalog-tools';
+import { BottleHistory, BottleCamera } from './catalog-tools';
 import { workspaceFetch } from '@/lib/workspace-fetch';
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -342,7 +342,7 @@ export function ProductForm({ product, onFormSubmit }: ProductFormProps) {
         {product && <BottleHistory id={product.id}/>}
         <div className="space-y-6 p-6 rounded-lg border border-border bg-card/50">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Профиль бутылки для калькулятора</h3>
-          <ProfileScales apply={(key,grams)=>form.setValue(key,grams,{shouldDirty:true,shouldValidate:true})}/>
+          <BottleCamera apply={(key,grams)=>form.setValue(key,grams,{shouldDirty:true,shouldValidate:true})}/>
 
           <FormField
             control={form.control}

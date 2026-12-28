@@ -1,4 +1,4 @@
-import { findDisplay, readDisplay } from './display';
+import { findDisplay, inspectDisplay } from './display';
 
 // The same rectangle is used for the viewfinder and for local recognition.
 export const VIEW = { width: 720, height: 480, x: 60, y: 140, w: 600, h: 200 };
@@ -64,9 +64,9 @@ export function createViewfinder(canvas: HTMLCanvasElement) {
       const cw = Math.min(390, Math.round((lcd.w / lcd.h) * 126));
       const ch = Math.round((cw * lcd.h) / lcd.w);
       crop.drawImage(canvas, x + lcd.x * k, y + lcd.y * k, lcd.w * k, lcd.h * k, 0, 0, cw, ch);
-      return readDisplay(crop.getImageData(0, 0, cw, ch), true);
+      return inspectDisplay(crop.getImageData(0, 0, cw, ch), true);
     }
-    return readDisplay(image);
+    return inspectDisplay(image);
   }
   return { draw, focusPhoto, read };
 }
@@ -77,7 +77,7 @@ export function stableDisplay() {
     count = 0,
     last = -Infinity;
   return (value: string | null, time: number) => {
-    if (!value || value !== prev || time - last > 650) count = 0;
+    if (!value || value !== prev || time - last > 650 || time <= last) count = 0;
     prev = value ?? '';
     last = time;
     return value && Number(value) > 0 && ++count >= 3 ? value : null;

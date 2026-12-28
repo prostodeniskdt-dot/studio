@@ -1,5 +1,5 @@
 // The recognizer works on small local RGBA buffers. No image or device state is retained.
-import { MAX_GRAMS } from './renpho';
+export const MAX_GRAMS = 5000;
 
 type Pixels = Pick<ImageData, 'data' | 'width' | 'height'>;
 export type DisplayUnit = 'g' | 'oz';
@@ -22,7 +22,8 @@ export function findDisplay({ data, width, height }: Pixels): Box | null {
     const r = data[i * 4],
       g = data[i * 4 + 1],
       b = data[i * 4 + 2];
-    if (b > 165 && g > 125 && b - r > 48 && g - r > 18 && b >= g) blue[i] = 1;
+    // Relative colour survives a change of exposure. Exclude dark blue digit ink.
+    if (b >= 36 && g >= b * 0.56 && g <= b && b - r >= b * 0.18 && g - r >= b * 0.065) blue[i] = 1;
   }
   let best: Box | null = null,
     area = 0;
@@ -208,39 +209,141 @@ function readMask(mask: Uint8Array, width: number, height: number) {
   return /^\d{1,4}([.]\d{1,2})?$/.test(text) ? text : null;
 }
 
-// For the blue display, classify the deep blue ink independently of the bezel.
-// For neutral displays, try both LCD polarities. Require threshold agreement.
-export function readDisplay({ data, width, height }: Pixels, blue = false): string | null {
+// A small blur suppresses isolated sensor noise without erasing decimal points.
+function smooth(level: Uint8Array, width: number) {
+  const clean = level.slice();
+  for (let i = width + 1; i < level.length - width - 1; i++) {
+    if (i % width === 0 || i % width === width - 1) continue;
+    clean[i] =
+      (4 * level[i] +
+        2 * (level[i - 1] + level[i + 1] + level[i - width] + level[i + width]) +
+        level[i - width - 1] +
+        level[i - width + 1] +
+        level[i + width - 1] +
+        level[i + width + 1] +
+        8) >>
+      4;
+  }
+  return clean;
+}
+
+// Shadows on unlit LCDs: compare each pixel to the surrounding display rather
+// than treating the entire dark half as a digit. Integral sums keep this linear.
+function localContrast(level: Uint8Array, width: number, height: number) {
+  const stride = width + 1;
+  const sum = new Uint32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row += level[y * width + x];
+      sum[(y + 1) * stride + x + 1] = sum[y * stride + x + 1] + row;
+    }
+  }
+  const radius = Math.round(height * 0.14);
+  const delta = new Int16Array(level.length);
+  for (let y = 0; y < height; y++) {
+    const t = Math.max(0, y - radius),
+      b = Math.min(height, y + radius + 1);
+    for (let x = 0; x < width; x++) {
+      const l = Math.max(0, x - radius),
+        r = Math.min(width, x + radius + 1);
+      const total = sum[b * stride + r] - sum[b * stride + l] - sum[t * stride + r] + sum[t * stride + l];
+      delta[y * width + x] = Math.round(level[y * width + x] - total / ((r - l) * (b - t)));
+    }
+  }
+  return delta;
+}
+
+export type DisplayScan = { value: string | null; hint: string };
+
+export function inspectDisplay({ data, width, height }: Pixels, blue = false): DisplayScan {
   const size = width * height;
-  const level = new Uint8Array(size),
-    histogram = new Uint32Array(256);
+  const light = new Uint8Array(size);
+  const histogram = new Uint32Array(256);
+  let white = 0,
+    edges = 0;
   for (let i = 0; i < size; i++) {
     const r = data[4 * i],
       g = data[4 * i + 1],
       b = data[4 * i + 2];
-    level[i] = blue
-      ? Math.max(0, b - Math.max(r, g) - 0.65 * Math.max(0, g - 80))
-      : (r * 77 + g * 150 + b * 29) >> 8;
-    histogram[level[i]]++;
+    light[i] = (r * 77 + g * 150 + b * 29) >> 8;
+    histogram[light[i]]++;
+    if (r > 244 && g > 244 && b > 244) white++;
+    if (i > width && (Math.abs(light[i] - light[i - 1]) > 12 || Math.abs(light[i] - light[i - width]) > 12))
+      edges++;
   }
   function quantile(f: number) {
     let total = 0;
     for (let i = 0; i < 256; i++) if ((total += histogram[i]) >= size * f) return i;
     return 255;
   }
-  const lo = quantile(0.01),
-    hi = quantile(0.99);
-  if (!blue && hi - lo < 30) return null;
+  const low = quantile(0.01),
+    high = quantile(0.99);
+  const dark = 'Мало света · подсветите дисплей';
+  const glare = 'Блик · измените угол съёмки';
+  const focus = 'Держите телефон ровно и дайте камере сфокусироваться';
+  const hint =
+    high < 65
+      ? dark
+      : white > size * 0.05
+        ? glare
+        : edges < size * 0.006
+          ? focus
+          : 'Поместите все цифры в рамку';
+  if (high < 18) return { value: null, hint: dark };
+  // A bright reflection on coloured backlighting can erase a whole segment.
+  if (blue && white > size * 0.01) return { value: null, hint: glare };
+  if (high - low < 12) return { value: null, hint };
+  const dim = high < 110 || high - low < 48;
+  let level = light;
+  if (blue) {
+    level = new Uint8Array(size);
+    // Scale the blue ink threshold with backlight brightness, not room brightness.
+    const gain = Math.min(6, Math.max(1, 185 / quantile(0.8)));
+    histogram.fill(0);
+    for (let i = 0; i < size; i++) {
+      const r = data[i * 4],
+        g = data[i * 4 + 1],
+        b = data[i * 4 + 2];
+      // JPEG chroma subsampling can wash out a small decimal point.
+      // Keep dark details from the higher-resolution luminance channel in
+      // the digit area. The top strip may contain tiny unit glyphs.
+      const chroma = (b - Math.max(r, g)) * gain;
+      const ink = chroma - 0.65 * Math.max(0, g * gain - 80);
+      const detail = Math.min(1, Math.max(0, chroma / 34)) * (167 - light[i] * gain);
+      level[i] = Math.min(255, Math.max(0, ink, i > size * 0.2 ? detail : 0));
+      histogram[level[i]]++;
+    }
+  }
+  if (dim) level = smooth(level, width);
   const mask = new Uint8Array(size);
   const votes = new Map<string, number>();
+  function vote() {
+    const value = readMask(mask, width, height);
+    if (value) votes.set(value, (votes.get(value) ?? 0) + 1);
+  }
+  const peak = blue ? quantile(0.99) : high;
   for (const fraction of [0.42, 0.5, 0.58]) {
-    const cut = blue ? Math.max(59, hi * (fraction + 0.1)) : lo + (hi - lo) * fraction;
+    const cut = blue ? Math.max(59, peak * (fraction + 0.1)) : low + (high - low) * fraction;
     for (let i = 0; i < size; i++) mask[i] = level[i] > cut ? 1 : 0;
     if (!blue && mask[0]) for (let i = 0; i < size; i++) mask[i] ^= 1;
-    const text = readMask(mask, width, height);
-    if (text) votes.set(text, (votes.get(text) ?? 0) + 1);
+    vote();
   }
-  if (votes.size !== 1) return null;
-  const [text, count] = Array.from(votes)[0];
-  return count >= 2 ? text : null;
+  if (!blue && !votes.size) {
+    const delta = localContrast(dim ? level : smooth(level, width), width, height);
+    for (const sign of [-1, 1]) {
+      for (const fraction of [0.18, 0.24, 0.3]) {
+        const cut = Math.max(5, (high - low) * fraction);
+        for (let i = 0; i < size; i++) mask[i] = delta[i] * sign > cut ? 1 : 0;
+        vote();
+      }
+    }
+  }
+  if (votes.size !== 1) return { value: null, hint };
+  const [value, count] = Array.from(votes)[0];
+  return { value: count >= 2 ? value : null, hint };
+}
+
+export function readDisplay(pixels: Pixels, blue = false) {
+  return inspectDisplay(pixels, blue).value;
 }

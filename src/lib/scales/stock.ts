@@ -1,7 +1,7 @@
 import { calculateVolumeMl } from '@/lib/calculator';
 import type { Product } from '@/lib/types';
 import type { StockMode } from '@/lib/inventory-import/row-handling';
-import { MAX_GRAMS } from './renpho';
+import { MAX_GRAMS } from './display';
 
 export function weighedStock(grams: number, mode: StockMode, product: Product):
   { value: number } | { error: string } {

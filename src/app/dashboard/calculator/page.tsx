@@ -22,8 +22,8 @@ import { translateCategory, productCategories, productSubCategories, translateSu
 import { ProductSearch } from '@/components/products/product-search';
 import { expandPremixToIngredients } from '@/lib/premix-utils';
 import { Checkbox } from '@/components/ui/checkbox';
-import { CameraWeight } from '@/components/scales/camera-weight';
-import { CalculatorScale } from '@/components/scales/scale-controls';
+import { CameraDialog } from '@/components/scales/camera-weight';
+import { useSearchParams } from 'next/navigation';
 import { calculateVolumeMl, formatVolumeMlForDisplay } from '@/lib/calculator';
 import { saveInventory } from '@/lib/sessions/save';
 import { pickLatestInProgressSession } from '@/lib/sessions/pick-latest-active';
@@ -54,6 +54,18 @@ export default function UnifiedCalculatorPage() {
   const [volumeRoundingStepMl, setVolumeRoundingStepMl] = React.useState<number | null>(null);
   
   const [isSending, setIsSending] = React.useState(false);
+  const [cameraOpen, setCameraOpen] = React.useState(false);
+  const [pendingGrams, setPendingGrams] = React.useState<number>();
+  const params = useSearchParams();
+
+  // Consume the shortcut once so refresh and Back do not restart the camera.
+  React.useEffect(() => {
+    if (params.get('camera') !== '1') return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('camera');
+    window.history.replaceState(null, '', url);
+    if (!isSending) setCameraOpen(true);
+  }, [params, isSending]);
   
   // Состояние для разложения примиксов
   const [shouldExpandPremix, setShouldExpandPremix] = React.useState(false);
@@ -118,6 +130,24 @@ export default function UnifiedCalculatorPage() {
         setBottleVolume(product.bottleVolumeMl?.toString() ?? '');
         setFullWeight(product.fullBottleWeightG?.toString() ?? '');
         setEmptyWeight(product.emptyBottleWeightG?.toString() ?? '');
+        if (pendingGrams !== undefined) {
+          const result = calculateVolumeMl({
+            bottleVolumeMl: product.bottleVolumeMl ?? 0,
+            fullBottleWeightG: product.fullBottleWeightG,
+            emptyBottleWeightG: product.emptyBottleWeightG,
+            currentWeightG: pendingGrams,
+          });
+          if (!result.ok || result.warnings.length) {
+            toast({ variant: 'destructive', title: 'Проверьте бутылку',
+              description: (result.ok ? result.warnings : result.errors).join(' ') });
+            setSelectedProductId(undefined);
+            resetInputs();
+            return;
+          }
+          setCurrentWeight(String(pendingGrams));
+          setPendingGrams(undefined);
+          showResult(result);
+        }
     }
   };
   
@@ -169,9 +199,10 @@ export default function UnifiedCalculatorPage() {
     });
   };
 
-  const applyMeasurement = (grams:number) => {
-    setCurrentWeight(String(grams));
-    handleCalculate(String(grams));
+  const showResult = (result: Extract<ReturnType<typeof calculateVolumeMl>, { ok: true }>) => {
+    setCalculatedVolume(result.volumeMl);
+    setCalculationMethod(result.method);
+    setVolumeRoundingStepMl(result.roundingStepMl);
   };
 
   const handleCalculate = (weight = currentWeight) => {
@@ -189,9 +220,7 @@ export default function UnifiedCalculatorPage() {
       return;
     }
 
-    setCalculatedVolume(result.volumeMl);
-    setCalculationMethod(result.method);
-    setVolumeRoundingStepMl(result.roundingStepMl);
+    showResult(result);
     if (result.warnings.length > 0) {
       toast({
         title: "Проверка данных",
@@ -267,13 +296,15 @@ export default function UnifiedCalculatorPage() {
     }
   };
 
-  if (isLoadingProducts) {
-      return (
-          <div className="flex justify-center items-center h-full">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-      )
-  }
+  const target = React.useRef<HTMLDivElement>(null);
+  const pending = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (cameraOpen) return;
+    const element = pendingGrams !== undefined ? pending.current : calculatedVolume !== null ? target.current : null;
+    if (!element) return;
+    const frame = requestAnimationFrame(() => element.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [calculatedVolume, pendingGrams, cameraOpen]);
 
   return (
     <div className="w-full space-y-6">
@@ -284,7 +315,7 @@ export default function UnifiedCalculatorPage() {
       
       <div className="mb-4 flex items-center gap-2">
         <HelpIcon 
-          description="Выберите продукт и проверьте вес полной и пустой бутылки. Нажмите «Считать камерой» и наведите рамку на дисплей весов. Сверьте число и единицу. Также можно взять вес по Bluetooth или ввести его вручную."
+          description="Выберите продукт и проверьте вес полной и пустой бутылки. Нажмите «Считать камерой» и наведите рамку на дисплей весов. Сверьте число и единицу. Можно сначала снять показание, затем выбрать бутылку. Вес также можно ввести вручную."
         />
         <span className="text-sm text-muted-foreground">Подсказка работы раздела</span>
       </div>
@@ -302,6 +333,35 @@ export default function UnifiedCalculatorPage() {
               <CardDescription>Выберите продукт для автозаполнения параметров бутылки</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <CameraDialog showTrigger open={cameraOpen} onOpenChange={setCameraOpen}
+                disabled={isSending} subject={selectedProduct?.name ?? 'Калькулятор · после замера выберите бутылку'}>
+                {(grams, close) => {
+                  const preview = selectedProduct ? calculateForWeight(String(grams)) : null;
+                  const problem = preview && (preview.ok ? preview.warnings : preview.errors).join(' ');
+                  return <>
+                    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> :
+                      preview?.ok && <p className="text-sm font-semibold">Остаток · {formatVolumeMlForDisplay(preview.volumeMl)} мл</p>}
+                    <Button type="button" className="h-11" disabled={isSending || !!problem}
+                      onClick={() => {
+                        if (!preview) setPendingGrams(grams);
+                        else if (preview.ok && !problem) {
+                          setCurrentWeight(String(grams));
+                          showResult(preview);
+                        }
+                        close();
+                      }}>Взять {grams} г</Button>
+                  </>;
+                }}
+              </CameraDialog>
+              {pendingGrams !== undefined && (
+                <div ref={pending} className="scroll-my-24 flex items-center justify-between gap-2 rounded-xl border border-primary bg-primary/10 p-3">
+                  <div role="status">
+                    <p className="text-xl font-bold">{pendingGrams} г</p>
+                    <p className="text-sm">Выберите бутылку для расчёта</p>
+                  </div>
+                  <Button variant="outline" type="button" onClick={() => setPendingGrams(undefined)}>Сбросить</Button>
+                </div>
+              )}
               <ProductSearch
                 value={searchTerm}
                 onChange={setSearchTerm}
@@ -320,7 +380,7 @@ export default function UnifiedCalculatorPage() {
                 onSelect={handleProductSelect}
                 placeholder="Выберите продукт"
                 searchPlaceholder='Поиск продукта...'
-                notFoundText='Продукт не найден.'
+                notFoundText={isLoadingProducts ? 'Загружаем продукты…' : 'Продукт не найден.'}
               />
             </CardContent>
           </Card>
@@ -380,21 +440,6 @@ export default function UnifiedCalculatorPage() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <CameraWeight wide key={'scan-'+selectedProductId} disabled={!selectedProductId || isSending}
-                    subject={selectedProduct?.name}>
-                    {(grams,close)=>{
-                      const preview = calculateForWeight(String(grams));
-                      return <>
-                        <p className="text-sm font-semibold">{preview.ok
-                          ? 'Остаток · '+formatVolumeMlForDisplay(preview.volumeMl)+' мл'
-                          : preview.errors.join(' ')}</p>
-                        {preview.ok && preview.warnings.length>0 && <p role="alert" className="text-sm text-destructive">{preview.warnings.join(' ')}</p>}
-                        <Button type="button" className="h-11" disabled={isSending || !selectedProductId || !preview.ok || preview.warnings.length>0}
-                          onClick={()=>{applyMeasurement(grams);close();}}>Взять {grams} г</Button>
-                      </>;
-                    }}
-                  </CameraWeight>
-                  <CalculatorScale key={selectedProductId} disabled={!selectedProductId || isSending} onWeight={applyMeasurement}/>
                   <Label htmlFor="currentWeight" className="flex items-center gap-2">
                     <Weight className="h-3 w-3" />
                     Текущий вес (г)
@@ -444,7 +489,7 @@ export default function UnifiedCalculatorPage() {
         {/* Правая колонка: Результаты */}
         <div className="lg:col-span-1">
           {calculatedVolume !== null ? (
-            <Card className='bg-gradient-to-br from-primary/10 via-primary/5 to-background border-primary/20 animate-scale-up sticky top-6'>
+            <Card ref={target} className='scroll-my-24 bg-gradient-to-br from-primary/10 via-primary/5 to-background border-primary/20 animate-scale-up sticky top-6'>
               <CardHeader>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5 text-success" />

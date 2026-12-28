@@ -2,6 +2,7 @@
 
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { CameraWeight } from './camera-weight';
 import { ScaleControls } from './scale-controls';
 import { useScale } from '@/contexts/scale-context';
 import { unitLabels } from '@/lib/inventory-import/row-handling';
@@ -17,14 +18,23 @@ export function InventoryWeighing({ line, onClose, apply }: {
   const { ready, take, busy } = useScale();
   const mode = line.stockMode ?? 'volume_ml';
   const unit = unitLabels[mode];
-  const result = ready && weighedStock(ready.grams, mode, line.product);
   const format = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 3 }) + ' ' + unit;
-  async function accept(add: boolean) {
-    if (!ready || !result || !('value' in result)) return;
-    if (await take(ready)) {
-      apply(result.value + (add ? line.endStock : 0));
-      onClose();
-    }
+
+  function actions(grams:number, confirm:(amount:number)=>void) {
+    const result = weighedStock(grams, mode, line.product);
+    if ('error' in result) return <p role="alert" className="text-sm text-destructive">{result.error}</p>;
+    return (
+        <div className="space-y-2 border-t pt-3">
+          {line.counted && <p className="text-sm">Сейчас в черновике {format(line.endStock)}</p>}
+          <Button type="button" className="h-11 w-full" onClick={() => confirm(result.value)}>
+            {line.counted ? 'Заменить на ' : 'Внести '}{format(result.value)}
+          </Button>
+          {line.counted && <Button type="button" className="h-11 w-full" variant="outline" onClick={() => confirm(line.endStock + result.value)}>
+            Прибавить до {format(line.endStock + result.value)}
+          </Button>}
+          <p className="text-xs text-muted-foreground">Изменения попадут в черновик. Затем нажмите «Сохранить».</p>
+        </div>
+    );
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
@@ -36,18 +46,20 @@ export function InventoryWeighing({ line, onClose, apply }: {
             'Если используете ёмкость, обнулите весы с пустой тарой.'}
         </DialogDescription>
       </DialogHeader>
+      <CameraWeight wide disabled={busy} subject={line.product.name}>
+        {(grams,close)=>actions(grams,amount=>{
+          apply(amount);
+          close();
+          onClose();
+        })}
+      </CameraWeight>
       <ScaleControls/>
-      {result && ('error' in result ? <p role="alert" className="text-sm text-destructive">{result.error}</p> :
-        <div className="space-y-2 border-t pt-3">
-          {line.counted && <p className="text-sm">Сейчас в черновике {format(line.endStock)}</p>}
-          <Button type="button" className="h-11 w-full" onClick={() => accept(false)}>
-            {line.counted ? 'Заменить на ' : 'Внести '}{format(result.value)}
-          </Button>
-          {line.counted && <Button type="button" className="h-11 w-full" variant="outline" onClick={() => accept(true)}>
-            Прибавить до {format(line.endStock + result.value)}
-          </Button>}
-          <p className="text-xs text-muted-foreground">Изменения попадут в черновик. Затем нажмите «Сохранить».</p>
-        </div>)}
+      {ready && actions(ready.grams, async amount=>{
+        if (await take(ready)) {
+          apply(amount);
+          onClose();
+        }
+      })}
     </DialogContent>
   </Dialog>;
 }

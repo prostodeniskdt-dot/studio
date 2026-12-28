@@ -4,6 +4,7 @@ import { workspaceFetch } from '@/lib/workspace-fetch';
 import { useProducts } from '@/contexts/products-context';
 import { useScale } from '@/contexts/scale-context';
 import { Button } from '@/components/ui/button';
+import { CameraWeight } from '@/components/scales/camera-weight';
 import { ScaleButton } from '@/components/scales/scale-controls';
 import { useToast } from '@/hooks/use-toast';
 import type { Product } from '@/lib/types';
@@ -44,6 +45,13 @@ export function ProfileScales({apply}:{apply:(key:'emptyBottleWeightG'|'fullBott
     if (ready && await take(ready)) apply(field,ready.grams);
   };
   return <div className="space-y-2">
+    <CameraWeight wide subject="Карточка товара · выберите, какую бутылку взвесили">
+      {(grams,close)=><>
+        <Button type="button" className="h-11" onClick={()=>{apply('emptyBottleWeightG',grams);close();}}>Пустая бутылка · {grams} г</Button>
+        <Button type="button" className="h-11" variant="outline" onClick={()=>{apply('fullBottleWeightG',grams);close();}}>Полная бутылка · {grams} г</Button>
+        <p className="text-xs text-muted-foreground">Проверьте выбранное поле перед сохранением карточки.</p>
+      </>}
+    </CameraWeight>
     <div className="flex flex-wrap gap-2"><ScaleButton compact={mode==='off'}/>
       {mode!=='off' && <>
         <Button type="button" disabled={!ready} onClick={()=>weigh('emptyBottleWeightG')}>Взять тару</Button>

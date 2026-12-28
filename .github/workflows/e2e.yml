@@ -59,7 +59,7 @@ jobs:
         fi
         echo "Server is ready"
     - name: Check inventory transactions on disposable PostgreSQL
-      run: npm run test:e2e -- tests/e2e/local-inventory.spec.ts tests/e2e/local-scales.spec.ts tests/e2e/local-catalog.spec.ts
+      run: npm run test:e2e -- tests/e2e/local-inventory.spec.ts tests/e2e/local-scales.spec.ts tests/e2e/local-camera.spec.ts tests/e2e/local-catalog.spec.ts
       env:
         BARBOSS_LOCAL_TESTS: '1'
         CI: true

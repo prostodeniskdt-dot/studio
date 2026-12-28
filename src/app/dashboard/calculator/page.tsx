@@ -22,6 +22,7 @@ import { translateCategory, productCategories, productSubCategories, translateSu
 import { ProductSearch } from '@/components/products/product-search';
 import { expandPremixToIngredients } from '@/lib/premix-utils';
 import { Checkbox } from '@/components/ui/checkbox';
+import { CameraWeight } from '@/components/scales/camera-weight';
 import { CalculatorScale } from '@/components/scales/scale-controls';
 import { calculateVolumeMl, formatVolumeMlForDisplay } from '@/lib/calculator';
 import { saveInventory } from '@/lib/sessions/save';
@@ -154,23 +155,31 @@ export default function UnifiedCalculatorPage() {
   };
 
 
-  const handleCalculate = (weight = currentWeight) => {
-    setCalculatedVolume(null);
-    setCalculationMethod(null);
-    setVolumeRoundingStepMl(null);
-
+  const calculateForWeight = (weight: string) => {
     const bv = parseFloat(bottleVolume.replace(',', '.'));
     const fw = parseFloat(fullWeight.replace(',', '.'));
     const ew = parseFloat(emptyWeight.replace(',', '.'));
     const cw = parseFloat(weight.replace(',', '.'));
 
-    const result = calculateVolumeMl({
+    return calculateVolumeMl({
       bottleVolumeMl: bv,
       fullBottleWeightG: Number.isFinite(fw) ? fw : undefined,
       emptyBottleWeightG: Number.isFinite(ew) ? ew : undefined,
       currentWeightG: Number.isFinite(cw) ? cw : undefined,
     });
+  };
 
+  const applyMeasurement = (grams:number) => {
+    setCurrentWeight(String(grams));
+    handleCalculate(String(grams));
+  };
+
+  const handleCalculate = (weight = currentWeight) => {
+    setCalculatedVolume(null);
+    setCalculationMethod(null);
+    setVolumeRoundingStepMl(null);
+
+    const result = calculateForWeight(weight);
     if (!result.ok) {
       toast({
         variant: "destructive",
@@ -275,7 +284,7 @@ export default function UnifiedCalculatorPage() {
       
       <div className="mb-4 flex items-center gap-2">
         <HelpIcon 
-          description="Выберите продукт и проверьте вес полной и пустой бутылки. Подключите весы и нажмите «Взять вес» или введите вес вручную и нажмите «Рассчитать»."
+          description="Выберите продукт и проверьте вес полной и пустой бутылки. Нажмите «Считать камерой» и наведите рамку на дисплей весов. Сверьте число и единицу. Также можно взять вес по Bluetooth или ввести его вручную."
         />
         <span className="text-sm text-muted-foreground">Подсказка работы раздела</span>
       </div>
@@ -371,12 +380,21 @@ export default function UnifiedCalculatorPage() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <CalculatorScale key={selectedProductId} disabled={!selectedProductId || isSending}
-                    onWeight={grams => {
-                      setCurrentWeight(String(grams));
-                      handleCalculate(String(grams));
+                  <CameraWeight wide key={'scan-'+selectedProductId} disabled={!selectedProductId || isSending}
+                    subject={selectedProduct?.name}>
+                    {(grams,close)=>{
+                      const preview = calculateForWeight(String(grams));
+                      return <>
+                        <p className="text-sm font-semibold">{preview.ok
+                          ? 'Остаток · '+formatVolumeMlForDisplay(preview.volumeMl)+' мл'
+                          : preview.errors.join(' ')}</p>
+                        {preview.ok && preview.warnings.length>0 && <p role="alert" className="text-sm text-destructive">{preview.warnings.join(' ')}</p>}
+                        <Button type="button" className="h-11" disabled={isSending || !selectedProductId || !preview.ok || preview.warnings.length>0}
+                          onClick={()=>{applyMeasurement(grams);close();}}>Взять {grams} г</Button>
+                      </>;
                     }}
-                  />
+                  </CameraWeight>
+                  <CalculatorScale key={selectedProductId} disabled={!selectedProductId || isSending} onWeight={applyMeasurement}/>
                   <Label htmlFor="currentWeight" className="flex items-center gap-2">
                     <Weight className="h-3 w-3" />
                     Текущий вес (г)

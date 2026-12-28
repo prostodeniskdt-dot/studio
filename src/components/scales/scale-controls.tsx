@@ -2,6 +2,7 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
 import { Bluetooth, Check, Loader2, Radio, Scale, Smartphone } from 'lucide-react';
+import { CameraWeight } from './camera-weight';
 import { useScale } from '@/contexts/scale-context';
 import { useAuthSession, canMutateWorkspace } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
@@ -130,6 +131,7 @@ export function ScaleButton({ compact = false, mobile = false }: { compact?: boo
         <DialogTitle>Весы</DialogTitle>
         <DialogDescription>{mode === 'remote' ? 'Показания с другого устройства' : 'Оставьте BarBoss открытым во время взвешивания.'}</DialogDescription>
       </DialogHeader>
+      {!compact && <CameraWeight wide/>}
       <ScaleControls setup/>
     </DialogContent>
   </Dialog>;

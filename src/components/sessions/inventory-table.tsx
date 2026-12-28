@@ -137,7 +137,7 @@ const InventoryTableInner: React.FC<InventoryTableProps> = ({ lines, setLines, p
         {isEditable && <Button variant={unfilledOnly ? 'default' : 'outline'} aria-pressed={unfilledOnly}
           onClick={() => setUnfilledOnly(prev => !prev)}>Только пропуски</Button>}
       </div>
-      {isEditable && weighing && <InventoryWeighing line={weighing} onClose={() => setWeighId(undefined)}
+      {isEditable && weighing && <InventoryWeighing key={weighing.id} line={weighing} onClose={() => setWeighId(undefined)}
         apply={amount => handleInputChange(weighing.id, 'endStock', String(amount))} />}
       <div className="mt-3 overflow-hidden rounded-xl border bg-card">
         <Table>

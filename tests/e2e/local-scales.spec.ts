@@ -12,24 +12,30 @@ test.beforeEach(async ({ baseURL, page }) => {
   await page.context().addInitScript(() => localStorage.setItem('cookie_consent', '{}'));
 });
 
-async function fakeRenpho(page: Page) {
-  await page.addInitScript(() => {
+async function fakeRenpho(page: Page, rejectFilters = false) {
+  await page.addInitScript(rejectFilters => {
     const output = new EventTarget();
     const device = new EventTarget();
     Object.assign(output, { startNotifications: async () => output });
     Object.assign(device, { gatt: {
       connected: true,
       connect: async () => ({
-        getPrimaryService: async (service: number) => ({
-          getCharacteristic: async (char: number) => {
-            if (service !== 0x1a10 || char !== 0x1a12) throw new Error();
+        getPrimaryService: async (service: string) => ({
+          getCharacteristic: async (char: string) => {
+            if (service !== '00001a10-0000-1000-8000-00805f9b34fb' ||
+                char !== '00001a12-0000-1000-8000-00805f9b34fb') throw new Error();
             return output;
           },
         }),
       }),
       disconnect() { device.dispatchEvent(new Event('gattserverdisconnected')); },
     } });
-    Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => device } });
+    Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async (options: RequestDeviceOptions) => {
+      if (options.optionalServices?.[0] !== '00001a10-0000-1000-8000-00805f9b34fb') throw new Error();
+      if ('filters' in options && rejectFilters) throw { name: 'TypeError', message: 'private device info' };
+      if (rejectFilters && !('acceptAllDevices' in options && options.acceptAllDevices)) throw new Error();
+      return device;
+    } } });
     window.addEventListener('scale-frame', event => {
       const hex = (event as CustomEvent<string>).detail;
       if (!hex) return device.dispatchEvent(new Event('gattserverdisconnected'));
@@ -37,7 +43,7 @@ async function fakeRenpho(page: Page) {
       Object.assign(output, { value: new DataView(bytes.buffer) });
       output.dispatchEvent(new Event('characteristicvaluechanged'));
     });
-  });
+  }, rejectFilters);
 }
 
 const frame = (page: Page, hex: string) => page.evaluate(detail => {
@@ -49,6 +55,24 @@ async function connect(page: Page) {
   await page.getByText('Подключить по Bluetooth').click();
   await expect(page.getByText('Поставьте груз на весы')).toBeVisible();
 }
+
+test('a mobile picker can retry without filters after an immediate browser rejection', async ({page}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeRenpho(page, true);
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Весы', exact: true }).first().click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByText('Показать все устройства')).toHaveCount(0);
+  await panel.getByText('Подключить по Bluetooth').click();
+  await expect(panel.getByRole('alert')).toContainText('search · TypeError');
+  await expect(panel).not.toContainText('private device info');
+  await panel.getByText('Показать все устройства').click();
+  await expect(panel.getByText('Поставьте груз на весы')).toBeVisible();
+  await frame(page, '55aa100004000004ed04');
+  await expect(panel.getByText('1261 г')).toBeVisible();
+  await panel.getByText('Отключить весы').click();
+  await expect(panel.getByText('Показать все устройства')).toHaveCount(0);
+});
 
 test('direct BLE accepts stable readings only, recalculates volume and releases after zero', async ({page}) => {
   await fakeRenpho(page);

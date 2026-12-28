@@ -16,6 +16,7 @@ function useScaleConnection(transport: ScaleTransport) {
   const [scanning, setScanning] = useState(false);
   const [accountStation, setAccountStation] = useState<string | null>(null);
   const autoJoin = useRef(true);
+  const [offerAll, setOfferAll] = useState(false);
   const [supported, setSupported] = useState(false);
   const [mode, setMode] = useState<Mode>('off');
   const [message, setMessage] = useState('');
@@ -47,6 +48,7 @@ function useScaleConnection(transport: ScaleTransport) {
     setBusy(false);
     setSharing(null);
     setMode('off');
+    setOfferAll(false);
     setMessage(reason);
     setReading(null);
     setClaimed(-1);
@@ -105,7 +107,7 @@ function useScaleConnection(transport: ScaleTransport) {
     return session.current.signal;
   }
 
-  function connect() {
+  function connect(picker: 'filtered' | 'all' = 'filtered') {
     // A lost direct connection must not silently switch to another scale in the bar.
     autoJoin.current = false;
     const signal = begin();
@@ -115,14 +117,18 @@ function useScaleConnection(transport: ScaleTransport) {
         setMode('direct');
         if (canRelay) void share(-1);
       },
-      closed: disconnect,
+      closed(message, retry) {
+        if (signal.aborted) return;
+        disconnect(message);
+        setOfferAll(retry === 'all');
+      },
       reading: (value, hint) => {
         latest.current = value;
         setReading(value);
         setMessage(hint ?? '');
         sender.current?.update(value);
       },
-    });
+    }, picker);
   }
 
   function stopSender() {
@@ -288,7 +294,7 @@ function useScaleConnection(transport: ScaleTransport) {
   const used = !!reading?.stable && reading.grams > 0 && reading.cycle <= claimed;
   const ready = !used && !busy && reading?.stable && reading.grams > 0 &&
     reading.until > Date.now() ? reading : null;
-  return { mode, supported, busy, reading, sharing, message, used, ready, connect, disconnect: () => disconnect('', true),
+  return { mode, supported, offerAll, busy, reading, sharing, message, used, ready, connect, disconnect: () => disconnect('', true),
     share: () => share(claimed), invite, join, take, available, accountStation, setScanning };
 }
 

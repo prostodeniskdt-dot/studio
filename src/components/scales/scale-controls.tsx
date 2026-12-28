@@ -52,10 +52,14 @@ export function ScaleControls({ setup = false }: { setup?: boolean }) {
             </Button>)}
         </div>}
         {supported ? <>
-          <Button type="button" className="h-11 w-full" variant={available.length ? 'outline' : 'default'} onClick={scale.connect}>
+          <Button type="button" className="h-11 w-full" variant={available.length ? 'outline' : 'default'} onClick={() => scale.connect()}>
             <Bluetooth/>Подключить по Bluetooth
           </Button>
-          <p className="text-sm text-muted-foreground">Включите весы и выберите ES-SNG01. Закройте приложение RENPHO.
+          {scale.offerAll && <Button type="button" className="h-11 w-full" variant="outline"
+            onClick={() => scale.connect('all')}>Показать все устройства</Button>}
+          <p className="text-sm text-muted-foreground">{scale.offerAll
+            ? 'В общем списке выберите только свои весы ES-SNG01.'
+            : 'Включите весы и выберите ES-SNG01. Закройте приложение RENPHO.'}
             {canMutateWorkspace(user) && ' Вес будет виден на ваших устройствах в этом баре.'}</p>
         </> : canMutateWorkspace(user) ? !available.length && <div className="space-y-2 text-sm">
           <p className="flex items-center gap-2 font-semibold"><Radio className="size-4"/>Ищем весы в вашем аккаунте</p>
